@@ -1,7 +1,7 @@
 {
   "name": "desktop-fish-pond",
   "productName": "桌面鱼塘",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "桌面鱼塘：AI 在干活，你在摸鱼——检测到 Claude / Codex 工作时自动钓鱼，养进桌面小鱼塘。",
   "main": "src/main/main.js",
   "author": "slu56",
@@ -45,7 +45,9 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "桌面鱼塘",
-      "additionalLightArgs": ["-cultures:zh-CN"]
+      "additionalLightArgs": [
+        "-cultures:zh-CN"
+      ]
     },
     "portable": {
       "artifactName": "DesktopFishPond-Portable-${version}-${arch}.exe"

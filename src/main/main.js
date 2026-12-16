@@ -29,6 +29,12 @@ if (GALLERY) app.setPath('userData', path.join(app.getPath('temp'), 'desktop-fis
   if (flag('gpu')) gpu = true;
   if (flag('no-gpu')) gpu = false;
   if (!gpu) app.disableHardwareAcceleration();
+  // 省内存（实测）：软件渲染时把合成器放进主进程，少一个 GPU 进程（约 -5 MB）；
+  // 鱼塘不联网，网络服务也放进主进程（约 -7 MB）。开了硬件加速就不合并 GPU，免得显卡驱动出问题时把整个程序带崩。
+  if (!flag('no-merge')) {     // --no-merge：不合并进程（对比内存用）
+    if (!gpu) app.commandLine.appendSwitch('in-process-gpu');
+    app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
+  }
 })();
 
 const SIZES = { mini: [300, 215], small: [360, 260], medium: [480, 340], large: [640, 450] };
@@ -70,7 +76,8 @@ function init() {
     emitSessions();
   });
   game.on('progress', (p) => { broadcast('progress', p); updateTray(p); });
-  game.on('catch', (ev) => { broadcast('catch', ev); notifyCatch(ev); });
+  game.on('draw', (ev) => { broadcast('draw', ev); notifyDraw(ev); updateTrayMenu(); });
+  game.on('coin', (ev) => { broadcast('coin', ev); updateTrayMenu(); });
   game.on('fishChanged', () => broadcast('state', snapshot()));
 
   game.fillPond();   // 启动时按当前容量整理一下鱼塘
@@ -183,6 +190,7 @@ function createPond() {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
+      spellcheck: false,
     },
   });
   pondWin.setOpacity(st.opacity || 1);
@@ -194,7 +202,16 @@ function createPond() {
   powerMonitor.on('unlock-screen', applyTopmost);
   setInterval(() => { if (!trayMenuOpen && pondWin && pondWin.isVisible()) applyTopmost(); }, 10000);
   pondWin.loadFile(path.join(ROOT, 'src', 'renderer', 'pond.html'), { query: flagValue('fps') ? { fps: flagValue('fps') } : {} });
-  pondWin.once('ready-to-show', () => pondWin.showInactive());
+  pondWin.once('ready-to-show', () => {
+    pondWin.showInactive();
+    // 老存档升级到金币玩法：提示一下送的金币
+    if (store.state.welcomeCoins) setTimeout(() => {
+      if (!pondWin || pondWin.isDestroyed()) return;
+      pondWin.webContents.send('notice', { text: `🪙 新玩法：AI 每干活 5 分钟得 1 枚金币，金币用来抽鱼`, sub: `送你 ${store.state.welcomeCoins} 枚金币（3 抽），点状态条上的 🪙 试试`, color: '#f5a524', ms: 9000 });
+      delete store.state.welcomeCoins;
+      store.save();
+    }, 2500);
+  });
   pondWin.on('moved', () => {
     const [x, y] = pondWin.getPosition();
     store.state.settings.position = { x, y };
@@ -225,6 +242,7 @@ function openPanel(tab) {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: false,
     },
   });
   panelWin.setMenu(null);
@@ -275,8 +293,14 @@ function createTray() {
 function updateTrayMenu() {
   if (!tray) return;
   const st = store.state.settings;
+  const coins = store.state.coins || 0;
   const menu = Menu.buildFromTemplate([
     { label: pondWin && pondWin.isVisible() ? '隐藏鱼塘' : '显示鱼塘', click: togglePond },
+    { type: 'separator' },
+    { label: `🪙 金币 ${coins}`, enabled: false },
+    { label: `🎰 抽一次（${FishData.DRAW_COST} 金币）`, enabled: coins >= FishData.DRAW_COST, click: () => trayDraw(1) },
+    { label: `🎰 十连抽（${FishData.TEN_COST} 金币，必出稀有+）`, enabled: coins >= FishData.TEN_COST, click: () => trayDraw(10) },
+    { type: 'separator' },
     { label: '图鉴', click: () => openPanel('dex') },
     { label: '我的鱼', click: () => openPanel('mine') },
     { label: '设置', click: () => openPanel('settings') },
@@ -292,6 +316,12 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
 }
 
+/** 从托盘抽：先把鱼塘叫出来，让抽到的鱼有地方溅水花 */
+function trayDraw(n) {
+  showPond();
+  setTimeout(() => game.draw(n), 250);
+}
+
 function fmtDuration(sec) {
   sec = Math.max(0, Math.round(sec));
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -302,25 +332,26 @@ function updateTray(p) {
   if (!tray) return;
   const left = (p.interval - p.progress) / Math.max(p.multiplier, 1);
   const status = p.monitor.active ? `AI 工作中 ×${p.multiplier}` : 'AI 空闲';
-  tray.setToolTip(`桌面鱼塘 · ${status}\n下一条鱼还需 ${fmtDuration(left)} 的 AI 工作\n鱼塘 ${game.pondCount()} 条 / 共 ${store.state.fish.length} 条`);
+  tray.setToolTip(`桌面鱼塘 · ${status} · 🪙 ${store.state.coins || 0}\n下一枚金币还需 ${fmtDuration(left)} 的 AI 工作\n鱼塘 ${game.pondCount()} 条 / 共 ${store.state.fish.length} 条`);
 }
 
 // ─────────────────── 通知 ───────────────────
 
-function notifyCatch(ev) {
+/** 抽到高稀有度的鱼时，如果鱼塘藏起来了（比如从托盘菜单抽的），弹个系统通知 */
+function notifyDraw(ev) {
   const min = store.state.settings.notifyMinTier;
-  if (!min || min === 'none') return;
-  if (FishData.tierRank(ev.tier) < FishData.tierRank(min)) return;
-  if (!Notification.isSupported()) return;
-  const sp = FishData.SPECIES_MAP[ev.fish.speciesId];
-  const tier = FishData.TIER_MAP[ev.tier];
+  if (!min || min === 'none' || (pondWin && pondWin.isVisible())) return;
+  const best = ev.results.slice().sort((a, b) => FishData.tierRank(b.tier) - FishData.tierRank(a.tier))[0];
+  if (!best || FishData.tierRank(best.tier) < FishData.tierRank(min) || !Notification.isSupported()) return;
+  const sp = FishData.SPECIES_MAP[best.fish.speciesId];
+  const tier = FishData.TIER_MAP[best.tier];
   const n = new Notification({
-    title: `🎣 钓到【${tier.name}】${ev.fish.shiny ? '✨闪光 ' : ''}${sp.name}！`,
-    body: `${ev.fish.size} cm${ev.isNew ? ' · 图鉴新收录' : ''}\n${sp.desc}`,
+    title: `🎰 抽到【${tier.name}】${best.fish.shiny ? '✨闪光 ' : ''}${sp.name}！`,
+    body: `${best.fish.size} cm${best.isNew ? ' · 图鉴新收录' : ''}${best.pending ? ' · 鱼塘满了，放进待选等你挑' : ''}\n${sp.desc}`,
     icon: ICON,
     silent: false,
   });
-  n.on('click', () => openPanel('mine'));
+  n.on('click', () => showPond());
   n.show();
 }
 
@@ -330,6 +361,7 @@ function snapshot() {
   const st = store.state;
   return {
     fish: st.fish,
+    coins: st.coins || 0,
     dex: st.dex,
     stats: st.stats,
     log: st.log,
@@ -347,7 +379,8 @@ function applySettings(patch) {
   const prev = { ...st, sources: { ...st.sources } };
   Object.assign(st, patch);
   if (patch.sources) st.sources = { ...prev.sources, ...patch.sources };
-  if ('catchMinutes' in patch) st.catchMinutes = Math.min(120, Math.max(0.5, Number(patch.catchMinutes) || 5));
+  delete st.catchMinutes;   // 每枚金币固定 5 分钟 AI 工作，不能改
+  if ('autoSell' in patch && !['none', 'common', 'uncommon'].includes(st.autoSell)) st.autoSell = 'none';
   if ('pondCapacity' in patch) st.pondCapacity = Math.min(30, Math.max(3, Math.round(Number(patch.pondCapacity) || 15)));
   if ('opacity' in patch) st.opacity = Math.min(1, Math.max(0.3, Number(patch.opacity) || 1));
   if ('theme' in patch && !THEME_LIST.some((t) => t.id === patch.theme)) st.theme = DEFAULT_THEME;
@@ -382,7 +415,11 @@ function applySettings(patch) {
 ipcMain.handle('state:get', () => snapshot());
 ipcMain.handle('settings:set', (_e, patch) => applySettings(patch || {}));
 ipcMain.handle('fish:setInPond', (_e, uid, v) => game.setInPond(uid, v));
-ipcMain.handle('fish:release', (_e, uid) => game.release(uid));
+ipcMain.handle('fish:release', (_e, uid) => game.sell(uid));
+ipcMain.handle('fish:sell', (_e, uid) => game.sell(uid));
+ipcMain.handle('fish:swapIn', (_e, uid, targetUid) => game.swapIn(uid, targetUid));
+ipcMain.handle('fish:sellBelow', (_e, tier) => game.sellBelow(tier));
+ipcMain.handle('fish:draw', (_e, n) => game.draw(n));
 ipcMain.handle('dev:catch', (_e, tier) => (DEV || DEMO) ? game.catchFish('debug', tier || null) : null);
 ipcMain.on('panel:open', (_e, tab) => openPanel(tab));
 ipcMain.on('pond:hide', () => { if (pondWin) pondWin.hide(); updateTrayMenu(); });
@@ -493,7 +530,8 @@ function seedDemo() {
   }
   st.stats.activeSeconds = 3 * 3600 + 1234;
   st.stats.bySource = { claude: 2 * 3600, codex: 3600 + 1234 };
-  st.progress = st.settings.catchMinutes * 60 * 0.62;
+  st.progress = FishData.COIN_SECONDS * 0.62;
+  st.coins = 42;
   store.flush();
 }
 
@@ -538,6 +576,26 @@ async function runScreenshots(dir) {
   pondWin.webContents.send('debug:menu');
   await wait(400);
   await save(pondWin, 'menu.png');
+  // 待选：钓一条和塘里最普通的鱼同级的鱼 → 进待选 → 打开挑鱼卡片、选一条要换下来的
+  const worst = store.state.fish.filter((f) => f.inPond).sort((a, b) => require('./game').grade(a) - require('./game').grade(b))[0];
+  if (worst) for (let i = 0; i < 10; i++) { if (game.catchFish('debug', FishData.SPECIES_MAP[worst.speciesId].tier).pending) break; }
+  await wait(900);
+  await save(pondWin, 'pending-catch.png');
+  pondWin.webContents.send('debug:pending', false);
+  await wait(700);
+  await save(pondWin, 'pending-card.png');
+  pondWin.webContents.send('debug:pending', true);
+  await wait(500);
+  await save(pondWin, 'pending-select.png');
+  pondWin.webContents.send('debug:pending', null);
+  // 抽鱼：打开抽鱼卡片 → 十连
+  pondWin.webContents.send('debug:draw', 'open');
+  await wait(600);
+  await save(pondWin, 'draw-card.png');
+  pondWin.webContents.send('debug:draw', 10);
+  await wait(2200);
+  await save(pondWin, 'draw-ten.png');
+  pondWin.webContents.send('debug:draw', 'close');
   pondWin.webContents.send('debug:agents', []);
   if (flag('pond-only')) { quitting = true; return app.quit(); }
   game.catchFish('debug', 'legendary');

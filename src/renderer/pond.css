@@ -58,7 +58,52 @@ body.small .bar { width: 34px; }
 body.small .bobber-ico { display: none; }
 body.small .pill { gap: 5px; padding: 0 9px; }
 body.small .tools { position: absolute; right: 2px; top: 30px; flex-direction: column; }
-body.tiny .sep:last-of-type, body.tiny #count { display: none; }
+body.tiny #count { display: none; }
+#count, #coins { font-variant-numeric: tabular-nums; }
+#coins { font-weight: bold; color: #c98a12; display: inline-block; cursor: pointer; -webkit-app-region: no-drag; padding: 0 5px; margin-right: -5px; border-radius: 9px; }
+#coins:hover { background: rgba(245, 165, 36, 0.15); }
+#coins.ready { background: #ffb547; color: #ffffff; }       /* 够抽一次了 */
+
+/* 抽鱼卡片 */
+#drawCard {
+  position: absolute; left: 50%; top: 54%; transform: translate(-50%, -50%) scale(0.85); z-index: 11;
+  width: min(312px, 94%); padding: 7px 10px 8px; border-radius: 16px;
+  background: #fffdf7; border: 2px solid #ffc061; color: #3d5a63;
+  box-shadow: 0 8px 22px rgba(120, 80, 20, 0.3);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.3s cubic-bezier(.3, 1.6, .5, 1);
+}
+#drawCard.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+#drawCard .dc-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+#dcCoins { margin-left: auto; font-weight: bold; color: #c98a12; font-variant-numeric: tabular-nums; }
+#drawCard .dc-x { border: none; background: transparent; color: #a0b2b7; cursor: pointer; font-size: 13px; padding: 0 2px; }
+#drawCard .dc-btns { display: flex; gap: 5px; margin: 6px 0 5px; }
+#drawCard .dc-btns button {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 4px;
+  border-radius: 11px; border: 2px solid #ffd58f; background: #fff3dc; color: #8a5a00; cursor: pointer; font-family: inherit;
+}
+#drawCard .dc-btns button b { font-size: 13px; }
+#drawCard .dc-btns button small { font-size: 10px; opacity: 0.8; white-space: nowrap; }
+#drawCard .dc-btns button.ten { background: linear-gradient(135deg, #ffb547, #ff8a5b); border-color: #ff9d4d; color: #ffffff; }
+#drawCard .dc-btns button.max { background: #fff8ec; }
+#drawCard .dc-btns button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
+#drawCard .dc-btns button:disabled { opacity: 0.4; cursor: default; }
+#dcResult { display: flex; flex-wrap: wrap; gap: 3px; min-height: 0; max-height: 70px; overflow-y: auto; scrollbar-width: thin; margin-bottom: 4px; }
+#dcResult:empty { display: none; }
+#dcResult .r {
+  font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #ffffff; border: 1.5px solid var(--c); color: #3d5a63;
+  opacity: 0; transform: translateY(4px) scale(0.9); transition: opacity 0.25s, transform 0.3s cubic-bezier(.3, 1.6, .5, 1);
+}
+#dcResult .r.in { opacity: 1; transform: none; }
+#dcResult .r b { color: var(--c); }
+#dcResult .r i { font-style: normal; color: #8aa3a9; margin-left: 2px; }
+#dcResult .r.hi { background: var(--c); color: #ffffff; }
+#dcResult .r.hi b, #dcResult .r.hi i { color: #ffffff; }
+#dcResult .sum { width: 100%; font-size: 11px; color: #8a5a00; }
+#dcRates { display: flex; gap: 3px; flex-wrap: wrap; font-size: 10px; margin-bottom: 4px; }
+#dcRates span { padding: 0 5px; border-radius: 7px; background: color-mix(in srgb, var(--c) 14%, white); color: var(--c); white-space: nowrap; }
+#drawCard .dc-foot { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: #8aa3a9; }
+#drawCard .dc-foot label { margin-left: auto; white-space: nowrap; }
+#drawCard .dc-foot select { font-size: 10.5px; font-family: inherit; border: 1.5px solid #e3eeee; border-radius: 6px; color: #3d5a63; background: #fff; }
 body.tiny .bar { width: 28px; }
 
 #banner {
@@ -105,9 +150,41 @@ body.fishing #overlay { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://
 #ccMeta { font-size: 11px; color: #8aa3a9; margin-top: 1px; }
 #ccDesc { font-size: 11px; color: #5f7a81; margin: 5px 0 7px; line-height: 1.5; max-height: 3em; overflow: hidden; }
 .cc-btns { display: flex; gap: 5px; }
-.cc-btns button { flex: 1; border: 2px solid #d7eef1; background: #f5fbfb; color: #3d5a63; border-radius: 10px; padding: 4px 0; font-size: 12px; cursor: pointer; font-family: inherit; }
+.cc-btns button { flex: 1; border: 2px solid #d7eef1; background: #f5fbfb; color: #3d5a63; border-radius: 10px; padding: 4px 0; font-size: 12px; cursor: pointer; font-family: inherit; white-space: nowrap; }
 .cc-btns button:hover { border-color: #4fc8c0; }
 .cc-btns button.danger { color: #e8456a; }
+.cc-btns button.coin { color: #b86e00; }
+.cc-btns button:disabled { opacity: 0.45; cursor: default; border-color: #d7eef1; }
+
+/* 待选：左下角的小按钮 + 挑鱼卡片 */
+#pendBtn {
+  position: absolute; left: 8px; bottom: 8px; z-index: 5; display: none;
+  padding: 3px 10px; border-radius: 12px; border: 2px solid #ffc061; background: #fff7e6; color: #b86e00;
+  font-family: inherit; font-size: 12px; cursor: pointer; box-shadow: 0 2px 6px rgba(150, 100, 20, 0.25);
+}
+#pendBtn.show { display: block; }
+#pendBtn b { color: #e8456a; }
+#pendBtn:hover { filter: brightness(1.05); transform: scale(1.05); }
+#pendCard {
+  position: absolute; left: 50%; top: 53%; transform: translate(-50%, -50%) scale(0.85); z-index: 10;
+  width: min(300px, 92%); padding: 7px 10px 9px; border-radius: 16px;
+  background: #ffffff; border: 2px solid var(--c, #ffc061); color: #3d5a63;
+  box-shadow: 0 8px 22px rgba(40, 90, 100, 0.3);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.3s cubic-bezier(.3, 1.6, .5, 1);
+}
+#pendCard.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+#pendCard .pc-head { display: flex; font-size: 11px; color: #8aa3a9; }
+#pendCard .pc-head em { margin-left: auto; font-style: normal; }
+#pendCard .pc-top { display: flex; gap: 8px; align-items: center; margin: 4px 0 3px; }
+#pcCanvas { width: 96px; height: 50px; flex: none; border-radius: 10px; background: radial-gradient(ellipse at center, #c4f1f3 0%, #96dde5 85%); }
+#pcTitle { font-weight: bold; font-size: 13px; }
+#pcMeta { font-size: 11px; color: #8aa3a9; margin-top: 1px; }
+#pendCard .pc-hint { font-size: 11px; color: #5f7a81; margin-bottom: 4px; }
+#pcList { display: flex; flex-wrap: wrap; gap: 4px; max-height: 74px; overflow-y: auto; margin-bottom: 7px; scrollbar-width: thin; }
+#pcList button { border: 2px solid #e3eeee; background: #f8fcfc; border-radius: 9px; padding: 1px 6px; font-size: 11px; font-family: inherit; color: #3d5a63; cursor: pointer; }
+#pcList button .d { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: 3px; }
+#pcList button i { font-style: normal; color: #c98a12; margin-left: 3px; }
+#pcList button.on { border-color: #4fc8c0; background: #e6f8f6; font-weight: bold; }
 
 /* 右键菜单 */
 #ctxMenu {
@@ -139,5 +216,12 @@ body.fishing #overlay { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://
   background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 1px 4px rgba(30, 70, 80, 0.3); transition: transform 0.1s; }
 #ctxMenu .cm-themes button:hover { transform: scale(1.15); }
 #ctxMenu .cm-themes button.on { outline: 2px solid var(--pill-strong, #4fc8c0); outline-offset: 1px; }
+#ctxMenu .cm-draw { background: rgba(255, 181, 71, 0.16); }
+#ctxMenu .cm-draw button { color: #9a6200; }
+#ctxMenu .cm-draw button i { font-style: normal; font-size: 10.5px; opacity: 0.75; }
+#ctxMenu .cm-draw button:disabled { opacity: 0.4; cursor: default; }
+#ctxMenu .cm-draw button:not(:disabled):hover { background: rgba(255, 181, 71, 0.3); }
+#ctxMenu .cm-draw button[data-d="open"] { flex: 0 0 26px; }
+#ctxMenu .cm-item.warn { background: #fff1dc; color: #b86e00; font-weight: bold; }
 body.small #ctxMenu { font-size: 11px; min-width: 160px; }
 body.small #ctxMenu .cm-item { padding: 4px 7px; }

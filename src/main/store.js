@@ -3,15 +3,18 @@ const fs = require('fs');
 const path = require('path');
 const { DEFAULT_ID, resolveId } = require('../renderer/themes.js').PondThemes;
 
-const SAVE_VERSION = 1;
+// 版本 2：金币玩法（AI 干活攒金币 → 花金币抽鱼）
+const SAVE_VERSION = 2;
+const START_COINS = 6;      // 新存档送 2 抽
+const WELCOME_COINS = 9;    // 老存档升级到金币玩法，一次性送 3 抽
 
 const DEFAULT_SETTINGS = {
-  catchMinutes: 5,          // 每条鱼需要的 AI 工作时长（分钟）
   activeWindowSec: 60,      // 会话文件在多少秒内有写入，算作"正在工作"
+  autoSell: 'none',         // 抽到的鱼自动卖掉：none 不卖 / common 普通 / uncommon 优良及以下（闪光不卖）
   alwaysOnTop: true,
   theme: DEFAULT_ID,        // 鱼塘风格，见 src/renderer/themes.js
   pondSize: 'medium',       // small / medium / large
-  pondCapacity: 15,         // 鱼塘里同时游动的鱼数量上限；满了以后更高级的新鱼会把最普通的鱼换进鱼篓
+  pondCapacity: 15,         // 鱼塘里同时游动的鱼数量上限；满了以后的规则见 game.js（自动卖 / 待选）
   opacity: 1,
   fps: 20,                  // 动画帧率：15 省电 / 20 标准 / 30 流畅
   gpu: false,               // 硬件加速（重启生效）；透明窗口下软件渲染通常更省电
@@ -28,8 +31,9 @@ function defaultState() {
   return {
     version: SAVE_VERSION,
     createdAt: Date.now(),
-    progress: 0,            // 距离下一条鱼已累计的"有效秒数"
-    fish: [],               // 个体：{ uid, speciesId, size, shiny, seed, caughtAt, inPond }
+    progress: 0,            // 距离下一枚金币已累计的"有效秒数"
+    coins: START_COINS,     // 金币：AI 干活攒、卖鱼换，用来抽鱼
+    fish: [],               // 个体：{ uid, speciesId, size, shiny, seed, caughtAt, inPond, pending? }（pending = 待选）
     dex: {},                // 图鉴：{ [speciesId]: { count, firstAt, maxSize, shinyCount } }
     log: [],                // 最近的钓鱼记录
     stats: {
@@ -38,7 +42,12 @@ function defaultState() {
       bySource: {},         // { claude: 秒, codex: 秒 }
       byTier: {},
       sinceEpic: 0,         // 保底计数
-      released: 0,
+      released: 0,          // 旧版"放生"的条数
+      sold: 0,              // 卖掉的条数
+      coinsEarned: 0,       // 卖鱼累计换到的金币
+      coinsFromWork: 0,     // AI 干活攒到的金币
+      coinsSpent: 0,        // 抽鱼花掉的金币
+      draws: 0,             // 抽了几次
     },
     settings: { ...DEFAULT_SETTINGS },
   };
@@ -53,6 +62,10 @@ function migrate(raw) {
   s.settings.sources = { ...DEFAULT_SETTINGS.sources, ...((raw.settings || {}).sources || {}) };
   s.settings.theme = resolveId(s.settings.theme);   // 已下线的旧风格换成最接近的新风格
   if (!Array.isArray(s.fish)) s.fish = [];
+  s.coins = Number.isFinite(raw.coins) ? raw.coins : 0;
+  if ((raw.version || 1) < 2) { s.coins += WELCOME_COINS; s.welcomeCoins = WELCOME_COINS; }   // 金币玩法见面礼
+  delete s.settings.catchMinutes;                                                          // 每枚金币固定 5 分钟，不再可调
+  if (!['none', 'common', 'uncommon'].includes(s.settings.autoSell)) s.settings.autoSell = 'none';
   if (!Array.isArray(s.log)) s.log = [];
   if (!s.dex || typeof s.dex !== 'object') s.dex = {};
   s.version = SAVE_VERSION;

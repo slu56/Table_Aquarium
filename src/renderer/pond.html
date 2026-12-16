@@ -15,11 +15,11 @@
       <span class="dot" id="dot"></span>
       <span id="statusText">AI 空闲</span>
       <span class="sep"></span>
-      <span class="bobber-ico" title="下一条鱼">🎣</span>
-      <span class="bar"><i id="barFill"></i></span>
+      <span class="bar" title="下一枚金币：AI 每干活 5 分钟得 1 枚"><i id="barFill"></i></span>
       <span id="eta">--:--</span>
       <span class="sep"></span>
-      <span id="count" title="鱼塘中 / 全部">🐟 0</span>
+      <span id="count">🐟 0</span>
+      <span id="coins" title="金币：点一下抽鱼（快捷键 D 抽一次 / T 十连）">🪙 0</span>
     </div>
     <div class="tools">
       <button data-act="dex" title="图鉴 / 我的鱼">📖</button>
@@ -32,6 +32,41 @@
   <div id="banner"></div>
   <div id="tip"></div>
 
+  <div id="drawCard">
+    <div class="dc-head"><b>🎰 抽鱼</b><span id="dcCoins">🪙 0</span><button class="dc-x" data-dc="close" title="关闭（Esc）">✕</button></div>
+    <div class="dc-btns">
+      <button data-dc="1"><b>抽一次</b><small>3 🪙</small></button>
+      <button data-dc="10" class="ten"><b>十连</b><small>30 🪙 · 必出稀有+</small></button>
+      <button data-dc="-1" class="max"><b>全抽了</b><small id="dcMax">0 次</small></button>
+    </div>
+    <div id="dcResult"></div>
+    <div id="dcRates"></div>
+    <div class="dc-foot">
+      <span id="dcPity"></span>
+      <label>抽到自动卖 <select id="dcAuto"><option value="none">不卖</option><option value="common">普通</option><option value="uncommon">优良及以下</option></select></label>
+    </div>
+  </div>
+
+  <button id="pendBtn" title="鱼塘满了，这些同级的新鱼等你挑">📥 待选 <b id="pendN">0</b></button>
+
+  <div id="pendCard">
+    <div class="pc-head"><span>📥 待选的鱼</span><em id="pcIdx"></em></div>
+    <div class="pc-top">
+      <canvas id="pcCanvas"></canvas>
+      <div>
+        <div id="pcTitle"></div>
+        <div id="pcMeta"></div>
+      </div>
+    </div>
+    <div class="pc-hint">鱼塘满了：点一条要换下来的鱼（它会被卖掉换金币），或者直接卖掉新鱼</div>
+    <div id="pcList"></div>
+    <div class="cc-btns">
+      <button data-pc="swap" id="pcSwap" disabled>换进来</button>
+      <button data-pc="sell" id="pcSell" class="coin">卖掉</button>
+      <button data-pc="later">稍后</button>
+    </div>
+  </div>
+
   <div id="ctxMenu"></div>
 
   <div id="catchCard">
@@ -43,7 +78,7 @@
     <div class="cc-btns">
       <button data-cc="back">放回去</button>
       <button data-cc="basket">放进鱼篓</button>
-      <button data-cc="release" class="danger">放生</button>
+      <button data-cc="release" class="coin" id="ccSell">卖掉</button>
     </div>
   </div>
 

@@ -128,7 +128,7 @@
       <h3><span style="color:${t.color}">【${t.name}】</span>${shinyPreview ? '✨' : ''}${esc(s.name)}</h3>
       <p class="desc">${esc(s.desc)}</p>
       <div class="kv">
-        <div><b>${pct(s.prob)}</b><span>单次钓到概率</span></div>
+        <div><b>${pct(s.prob)}</b><span>抽一次抽到它的概率</span></div>
         <div><b>${s.size[0]} ~ ${s.size[1]} cm</b><span>体长范围</span></div>
         <div><b>${d.count || 0} 条</b><span>累计钓到</span></div>
         <div><b>${d.maxSize ? d.maxSize + ' cm' : '-'}</b><span>最大纪录</span></div>
@@ -155,7 +155,11 @@
     detachAll(root);
     const all = state.fish;
     const inPond = all.filter((f) => f.inPond).length;
-    let list = mineFilter === 'pond' ? all.filter((f) => f.inPond) : mineFilter === 'basket' ? all.filter((f) => !f.inPond) : all.slice();
+    const pending = all.filter((f) => f.pending).length;
+    if (mineFilter === 'pending' && !pending) mineFilter = 'all';
+    let list = mineFilter === 'pond' ? all.filter((f) => f.inPond)
+      : mineFilter === 'basket' ? all.filter((f) => !f.inPond && !f.pending)
+      : mineFilter === 'pending' ? all.filter((f) => f.pending) : all.slice();
     const rank = (f) => FD.tierRank((FD.SPECIES_MAP[f.speciesId] || {}).tier);
     if (mineSort === 'tier') list.sort((a, b) => rank(b) - rank(a) || (b.shiny - a.shiny) || b.caughtAt - a.caughtAt);
     else if (mineSort === 'new') list.sort((a, b) => b.caughtAt - a.caughtAt);
@@ -163,14 +167,18 @@
 
     let html = `<div class="toolbar">
       <div class="seg" id="mFilter">
-        <button data-v="all">全部 ${all.length}</button><button data-v="pond">鱼塘中 ${inPond}</button><button data-v="basket">鱼篓里 ${all.length - inPond}</button>
+        <button data-v="all">全部 ${all.length}</button><button data-v="pond">鱼塘中 ${inPond}</button>${pending ? `<button data-v="pending">📥 待选 ${pending}</button>` : ''}<button data-v="basket">鱼篓里 ${all.length - inPond - pending}</button>
       </div>
       <div class="seg" id="mSort"><button data-v="tier">按稀有度</button><button data-v="new">按时间</button><button data-v="size">按体长</button></div>
       <span class="spacer"></span>
+      <span style="color:#c98a12;font-weight:bold;margin-right:4px">🪙 ${state.coins || 0}</span>
+      <button class="btn small coin" id="mSellC" title="鱼篓和待选里的普通鱼（不含闪光、不动鱼塘）全部卖掉" style="flex:none">卖掉普通</button>
+      <button class="btn small coin" id="mSellU" title="鱼篓和待选里的优良及以下（不含闪光、不动鱼塘）全部卖掉" style="flex:none;margin-right:10px">卖掉优良及以下</button>
       <span style="color:var(--dim)">鱼塘容量 ${inPond} / ${state.settings.pondCapacity}</span>
-    </div>`;
+    </div>
+    ${pending ? `<div class="hint" style="margin:-4px 0 12px">📥 鱼塘满了，这 ${pending} 条和塘里最普通的鱼同级，等你决定：「换进鱼塘」会把塘里最普通、最小的那条换成金币；也可以直接把新鱼换成金币。想自己挑换哪条，点桌面鱼塘左下角的 📥。</div>` : ''}`;
     if (!list.length) {
-      html += `<div class="empty">${all.length ? '这里还没有鱼' : '还没有钓到鱼。<br>打开 Claude Code 或 Codex 干点活，每累计 ' + state.settings.catchMinutes + ' 分钟 AI 工作时长就能钓到一条。'}</div>`;
+      html += `<div class="empty">${all.length ? '这里还没有鱼' : '还没有鱼。<br>打开 Claude Code 或 Codex 干点活，AI 每干活 5 分钟得 1 枚金币，3 枚金币抽一次（点桌面鱼塘上的 🪙）。'}</div>`;
     } else {
       html += '<div class="grid small">';
       for (const f of list.slice(0, mineLimit)) {
@@ -181,10 +189,10 @@
         html += `<div class="card ${f.shiny ? 'shiny' : ''} ${t.id}" style="--tc:${t.color}" data-uid="${f.uid}">
           <canvas></canvas>
           <div class="name"><span style="color:${t.color}"><i class="tierdot"></i>${esc(s.name)}</span><span style="font-weight:normal;font-size:12px">${f.size}cm${grade ? ' · ' + grade : ''}</span></div>
-          <div class="meta"><span>${date(f.caughtAt)}</span><span>${f.inPond ? '🌊 鱼塘' : '🧺 鱼篓'}</span></div>
+          <div class="meta"><span>${date(f.caughtAt)}</span><span>${f.inPond ? '🌊 鱼塘' : f.pending ? '📥 待选' : '🧺 鱼篓'}</span></div>
           <div class="actions">
-            <button class="btn small" data-act="toggle">${f.inPond ? '收回鱼篓' : '放入鱼塘'}</button>
-            <button class="btn small danger" data-act="release">放生</button>
+            <button class="btn small" data-act="toggle">${f.inPond ? '收回鱼篓' : f.pending ? '换进鱼塘' : '放入鱼塘'}</button>
+            <button class="btn small coin" data-act="release">换成 ${FD.coinValue(s, f.size, f.shiny)} 🪙</button>
           </div>
         </div>`;
       }
@@ -193,6 +201,19 @@
     }
     root.innerHTML = html;
     root.querySelectorAll('#mFilter button').forEach((b) => { b.classList.toggle('active', b.dataset.v === mineFilter); b.onclick = () => { mineFilter = b.dataset.v; mineLimit = 120; renderMine(); }; });
+    // 一键卖：只卖鱼篓和待选里的，鱼塘里的和闪光的不动；点两次确认
+    for (const [id, tier, label] of [['mSellC', 'common', '普通'], ['mSellU', 'uncommon', '优良及以下']]) {
+      const btn = $(id);
+      const g = FD.tierRank(tier);
+      const n = all.filter((f) => !f.inPond && !f.shiny && FD.tierRank(FD.SPECIES_MAP[f.speciesId].tier) <= g).length;
+      btn.disabled = !n;
+      btn.textContent = `卖掉${label}${n ? ` ×${n}` : ''}`;
+      btn.onclick = async () => {
+        if (!btn.classList.contains('confirm')) { btn.classList.add('confirm'); btn.textContent = `确认卖掉 ${n} 条？`; setTimeout(() => renderMine(), 3000); return; }
+        const r = await api.sellBelow(tier);
+        if (r && r.ok) toast(`卖掉了 ${r.count} 条，+${r.coins} 🪙（现在有 ${r.total} 🪙）`);
+      };
+    }
     root.querySelectorAll('#mSort button').forEach((b) => { b.classList.toggle('active', b.dataset.v === mineSort); b.onclick = () => { mineSort = b.dataset.v; renderMine(); }; });
     if ($('mMore')) $('mMore').onclick = () => { mineLimit += 120; renderMine(); };
     root.querySelectorAll('.card').forEach((card) => {
@@ -201,19 +222,29 @@
       card.querySelector('canvas').onclick = () => openDetail(f.speciesId, f.shiny);
       card.querySelector('[data-act="toggle"]').onclick = async (e) => {
         e.stopPropagation();
+        if (f.pending) {
+          // 待选换进鱼塘：塘满时换掉塘里最普通、最小的那条（它会换成金币）
+          const g = (x) => FD.tierRank(FD.SPECIES_MAP[x.speciesId].tier) * 10 + (x.shiny ? 5 : 0);
+          const target = state.fish.filter((x) => x.inPond).sort((a, b) => g(a) - g(b) || a.size - b.size)[0];
+          const r = await api.swapIn(f.uid, target && target.uid);
+          if (!r.ok) toast(r.msg);
+          else toast(r.coins ? `换进来啦，换下的${FD.SPECIES_MAP[target.speciesId].name}换成了 ${r.coins} 🪙` : '放进鱼塘啦');
+          return;
+        }
         const r = await api.setInPond(f.uid, !f.inPond);
         if (!r.ok) toast(r.msg);
       };
       const rel = card.querySelector('[data-act="release"]');
+      const label = rel.textContent;
       rel.onclick = async (e) => {
         e.stopPropagation();
         if (!rel.classList.contains('confirm')) {
-          rel.classList.add('confirm'); rel.textContent = '确认放生？';
-          setTimeout(() => { rel.classList.remove('confirm'); rel.textContent = '放生'; }, 3000);
+          rel.classList.add('confirm'); rel.textContent = '确认换成金币？';
+          setTimeout(() => { rel.classList.remove('confirm'); rel.textContent = label; }, 3000);
           return;
         }
-        await api.release(f.uid);
-        toast(`${FD.SPECIES_MAP[f.speciesId].name} 游回了大自然 👋`);
+        const r = await api.sell(f.uid);
+        if (r && r.ok) toast(`${FD.SPECIES_MAP[f.speciesId].name} 换成了 ${r.coins} 🪙（现在有 ${r.total} 🪙）`);
       };
     });
   }
@@ -248,11 +279,12 @@
       <div class="stat"><div class="k">AI 累计工作</div><div class="v">${dur(st.activeSeconds)}</div><div class="s">这些时间里你都在摸鱼 😎</div></div>
       <div class="stat"><div class="k">Claude Code</div><div class="v">${dur(st.bySource.claude)}</div></div>
       <div class="stat"><div class="k">Codex</div><div class="v">${dur(st.bySource.codex)}</div></div>
-      <div class="stat"><div class="k">累计钓鱼</div><div class="v">${st.totalCatches} 条</div><div class="s">平均每天 ${(st.totalCatches / days).toFixed(1)} 条</div></div>
-      <div class="stat"><div class="k">当前拥有</div><div class="v">${state.fish.length} 条</div><div class="s">已放生 ${st.released} 条</div></div>
+      <div class="stat"><div class="k">金币</div><div class="v" style="color:#c98a12">🪙 ${state.coins || 0}</div><div class="s">干活攒 ${st.coinsFromWork || 0} · 卖鱼 ${st.coinsEarned || 0} · 抽鱼花 ${st.coinsSpent || 0}</div></div>
+      <div class="stat"><div class="k">下一枚金币</div><div class="v" id="stNext">-</div><div class="s" id="stNextS"></div></div>
+      <div class="stat"><div class="k">累计抽到</div><div class="v">${st.totalCatches} 条</div><div class="s">抽了 ${st.draws || 0} 次 · 平均每天 ${(st.totalCatches / days).toFixed(1)} 条</div></div>
+      <div class="stat"><div class="k">当前拥有</div><div class="v">${state.fish.length} 条</div><div class="s">卖掉 ${st.sold || 0} 条${st.released ? `，旧版放生 ${st.released} 条` : ''}</div></div>
       <div class="stat"><div class="k">闪光个体</div><div class="v">${shinies} 条</div><div class="s">概率 1/${Math.round(1 / FD.SHINY_RATE)}</div></div>
-      <div class="stat"><div class="k">史诗保底</div><div class="v">${st.sinceEpic} / ${FD.PITY_EPIC}</div><div class="s">连续 ${FD.PITY_EPIC} 条必出史诗以上</div></div>
-      <div class="stat"><div class="k">下一条鱼</div><div class="v" id="stNext">-</div><div class="s" id="stNextS"></div></div>
+      <div class="stat"><div class="k">史诗保底</div><div class="v">${st.sinceEpic} / ${FD.PITY_EPIC}</div><div class="s">连续 ${FD.PITY_EPIC} 抽必出史诗以上</div></div>
     </div>
     <h2>AI 检测状态 <small>读取会话记录文件的修改时间，不读取内容</small></h2>
     <table><tr><th>来源</th><th>状态</th><th>活跃会话</th><th>最近活动</th></tr>
@@ -265,14 +297,14 @@
     <table><tr><th style="width:90px">稀有度</th><th style="width:70px">数量</th><th style="width:80px">实际</th><th style="width:80px">理论</th><th></th></tr>
     ${FD.TIERS.map((t) => { const n = st.byTier[t.id] || 0, r = st.totalCatches ? n / st.totalCatches : 0; return `<tr style="--tc:${t.color}"><td style="color:${t.color}">${t.name}</td><td>${n}</td><td>${pct(r)}</td><td>${pct(t.prob)}</td><td><div class="bar" style="width:${Math.min(100, r * 100 / 0.55 * 0.9)}%"></div></td></tr>`; }).join('')}
     </table>
-    <h2>最近的渔获 <small>最多显示 40 条</small></h2>`;
+    <h2>最近抽到的鱼 <small>最多显示 40 条</small></h2>`;
     if (!state.log.length) html += '<div class="empty">还没有记录</div>';
     else {
       html += '<table><tr><th>时间</th><th>鱼</th><th>体长</th><th>备注</th></tr>';
       for (const l of state.log.slice(0, 40)) {
         const s = FD.SPECIES_MAP[l.speciesId]; if (!s) continue;
         const t = tierOf(s.tier);
-        html += `<tr><td>${date(l.at)}</td><td><span style="color:${t.color}">【${t.name}】</span>${l.shiny ? '✨' : ''}${esc(s.name)}</td><td>${l.size} cm</td><td style="color:var(--dim)">${[l.pity ? '保底' : '', l.reason === 'debug' ? '调试' : l.reason === 'demo' ? '演示' : ''].filter(Boolean).join(' ')}</td></tr>`;
+        html += `<tr><td>${date(l.at)}</td><td><span style="color:${t.color}">【${t.name}】</span>${l.shiny ? '✨' : ''}${esc(s.name)}</td><td>${l.size} cm</td><td style="color:var(--dim)">${[l.pity ? '保底' : '', l.sold ? `卖了 ${l.sold}🪙` : '', l.pending ? '待选' : '', l.reason === 'debug' ? '调试' : l.reason === 'demo' ? '演示' : l.reason === 'ai' ? '旧版自动钓' : ''].filter(Boolean).join(' ')}</td></tr>`;
       }
       html += '</table>';
     }
@@ -297,7 +329,7 @@
     const names = Object.entries(prog.monitor.sources || {}).filter(([, s]) => s.enabled && s.active).map(([id]) => id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : '自定义');
     const need = agents.find((a) => a.state === 'needs_you');
     $('hdrStatus').innerHTML = (need ? `<span class="badge no">🙋 ${esc(need.project)} 需要你</span>` : '') +
-      `<span class="dot ${active ? 'on' : ''}"></span>${active ? names.join(' + ') + ' 干活中' : 'AI 休息中'} · 下一条鱼 ${mmss(remainSec())}`;
+      `<span class="dot ${active ? 'on' : ''}"></span>${active ? names.join(' + ') + ' 干活中' : 'AI 休息中'} · <b style="color:#c98a12">🪙 ${(state && state.coins) || 0}</b> · 下一枚金币 ${mmss(remainSec())}`;
   }
   setInterval(tickStats, 1000);
 
@@ -307,11 +339,17 @@
     const st = state.settings;
     const opt = (v, cur, label) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
     root.innerHTML = `
-    <h2>钓鱼节奏</h2>
+    <h2>金币与抽鱼</h2>
     <div class="form">
-      <label class="k">每条鱼需要的 AI 工作时长</label>
-      <div><select id="sCatch">${[1, 2, 3, 5, 10, 15, 30].map((m) => opt(m, st.catchMinutes, m + ' 分钟')).join('')}</select>
-        <div class="hint">多个 AI 会话同时工作会加速：每多一个 +50%，最高 ×3。</div></div>
+      <label class="k">赚金币</label>
+      <div><b>AI 每干活 5 分钟 → 1 🪙</b>（固定）
+        <div class="hint">多个 AI 会话同时干活按总工作量算：每多一个会话 +50%，最高 ×3。卖鱼也能换金币。</div></div>
+      <label class="k">抽鱼</label>
+      <div>抽一次 ${FD.DRAW_COST} 🪙 · 十连 ${FD.TEN_COST} 🪙（必出稀有及以上）· 连续 ${FD.PITY_EPIC} 抽必出史诗及以上
+        <div class="hint">点桌面鱼塘状态条上的 🪙 打开抽鱼；快捷键 D 抽一次、T 十连；右键菜单和托盘菜单里也能抽。</div></div>
+      <label class="k">抽到自动卖</label>
+      <div><select id="sAutoSell">${opt('none', st.autoSell, '不自动卖')}${opt('common', st.autoSell, '普通鱼直接卖掉')}${opt('uncommon', st.autoSell, '优良及以下直接卖掉')}</select>
+        <div class="hint">闪光的鱼不会被自动卖掉。</div></div>
       <label class="k">"正在工作"的判定窗口</label>
       <div><select id="sWindow">${[30, 60, 120, 300].map((s) => opt(s, st.activeWindowSec, s + ' 秒')).join('')}</select>
         <div class="hint">会话记录文件在这段时间内有写入，就认为 AI 正在工作。AI 跑长命令时可以调大。</div></div>
@@ -322,7 +360,7 @@
       <div><select id="sSize">${opt('mini', st.pondSize, '迷你 300×215')}${opt('small', st.pondSize, '小 360×260')}${opt('medium', st.pondSize, '中 480×340')}${opt('large', st.pondSize, '大 640×450')}</select></div>
       <label class="k">鱼塘容量</label>
       <div><input type="range" id="sCap" min="3" max="30" step="1" value="${st.pondCapacity}" /> <span id="sCapV">${st.pondCapacity}</span> 条
-        <div class="hint">满了以后，钓到更高级的鱼会自动把塘里最普通的鱼换进鱼篓；也可以在"我的鱼"里手动调换。</div></div>
+        <div class="hint">满了以后和塘里最普通的鱼比：新鱼更高级 → 那条自动卖掉；新鱼更普通 → 新鱼直接卖掉；一样级别 → 放进"待选"，由你决定换掉哪条或把新鱼卖掉。</div></div>
       <label class="k">不透明度</label>
       <div><input type="range" id="sOpacity" min="30" max="100" step="5" value="${Math.round(st.opacity * 100)}" /> <span id="sOpacityV">${Math.round(st.opacity * 100)}%</span></div>
       <label class="k">动画帧率</label>
@@ -366,23 +404,24 @@
       <label class="k">当前会话</label>
       <div>${agents.length ? `<div class="agents">${agents.map((a) => `<span class="agent">${{ needs_you: '🙋 需要你', done: '✅ 做完啦', waiting: '💬 等你回复', error: '⚠️ 出错了', working: '⏳ 干活中' }[a.state] || a.state} · ${esc(a.project)}</span>`).join('')}</div>` : `<span style="color:var(--dim)">${state.hooks.installed ? '暂时没有活跃的 Claude 会话' : '安装钩子后，这里会显示各个 Claude 会话的状态'}</span>`}</div>
     </div>
-    <h2>概率说明</h2>
-    <table><tr><th>稀有度</th><th>档位概率</th><th>鱼种数</th><th>说明</th></tr>
-      ${FD.TIERS.map((t) => `<tr><td style="color:${t.color}">${t.name}</td><td>${pct(t.prob)}</td><td>${FD.SPECIES.filter((s) => s.tier === t.id).length}</td><td style="color:var(--dim)">档位内按权重分配，每种鱼的概率见图鉴</td></tr>`).join('')}
-      <tr><td>✨ 闪光</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>-</td><td style="color:var(--dim)">任何鱼都可能是异色闪光个体</td></tr>
-      <tr><td>保底</td><td>-</td><td>-</td><td style="color:var(--dim)">连续 ${FD.PITY_EPIC} 条没出史诗及以上，下一条必出</td></tr>
+    <h2>概率与价格</h2>
+    <table><tr><th>稀有度</th><th>抽一次的概率</th><th>卖价</th><th>鱼种数</th><th>说明</th></tr>
+      ${FD.TIERS.map((t) => `<tr><td style="color:${t.color}">${t.name}</td><td>${pct(t.prob)}</td><td>${t.sell}~${Math.round(t.sell * 1.5)} 🪙</td><td>${FD.SPECIES.filter((s) => s.tier === t.id).length}</td><td style="color:var(--dim)">档位内按权重分配，每种鱼的概率见图鉴</td></tr>`).join('')}
+      <tr><td>✨ 闪光</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>×${FD.SHINY_SELL}</td><td>-</td><td style="color:var(--dim)">任何鱼都可能是异色闪光个体</td></tr>
+      <tr><td>保底</td><td>-</td><td>-</td><td>-</td><td style="color:var(--dim)">十连必出稀有及以上；连续 ${FD.PITY_EPIC} 抽没出史诗及以上，第 ${FD.PITY_EPIC} 抽必出</td></tr>
     </table>
+    <div class="hint" style="margin-top:6px">卖价：个头越大越值钱，最多 +50%。</div>
     <h2>其他</h2>
     <div class="form">
       <label class="k">存档位置</label><div class="mono">${esc(state.userData)}</div>
       ${state.dev ? `<label class="k">调试（--dev 模式）</label><div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn" data-dev="">立即钓一条</button>
+        <button class="btn" data-dev="">免费抽一条</button>
         ${FD.TIERS.map((t) => `<button class="btn" data-dev="${t.id}" style="color:${t.color}">${t.name}</button>`).join('')}</div>` : ''}
       <label class="k">退出</label><div><button class="btn danger" id="sQuit">退出桌面鱼塘</button></div>
     </div>`;
 
     const set = (patch) => api.setSettings(patch);
-    $('sCatch').onchange = (e) => set({ catchMinutes: Number(e.target.value) });
+    $('sAutoSell').onchange = (e) => set({ autoSell: e.target.value });
     $('sWindow').onchange = (e) => set({ activeWindowSec: Number(e.target.value) });
     $('sSize').onchange = (e) => set({ pondSize: e.target.value });
     $('sCap').oninput = (e) => { $('sCapV').textContent = e.target.value; };
@@ -426,11 +465,11 @@
     }
     tickStats();
   });
-  api.onCatch((ev) => {
-    if (!state) return;
-    api.getState().then((s) => { state = s; render(); });
-    const s = FD.SPECIES_MAP[ev.fish.speciesId];
-    toast(`🎣 钓到【${tierOf(ev.tier).name}】${ev.fish.shiny ? '✨' : ''}${s.name} ${ev.fish.size}cm${ev.isNew ? '（图鉴新收录！）' : ''}`);
+  api.onDraw((ev) => {
+    if (!state || !ev.results.length) return;
+    const best = ev.results.slice().sort((a, b) => FD.tierRank(b.tier) - FD.tierRank(a.tier))[0];
+    const s = FD.SPECIES_MAP[best.fish.speciesId];
+    toast(`🎰 ${ev.count > 1 ? `${ev.count} 连，最好的是` : '抽到'}【${tierOf(best.tier).name}】${best.fish.shiny ? '✨' : ''}${s.name} ${best.fish.size}cm${best.isNew ? '（图鉴新收录！）' : ''}`);
   });
   api.onTab((t) => switchTab(t));
   api.onAgents((list) => {

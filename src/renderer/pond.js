@@ -174,9 +174,17 @@
     const want = state.fish.filter((f) => f.inPond);
     const have = new Map(actors.map((a) => [a.rec.uid, a]));
     const next = [];
+    const offstage = rod && rod.target && !actors.includes(rod.target) ? rod.target : null;   // 正被钓出水面、在卡片上展示的鱼
     for (const f of want) {
       const a = have.get(f.uid);
-      if (a) { a.rec = f; next.push(a); } else { const n = makeActor(f); if (n) next.push(n); }
+      if (a) { a.rec = f; next.push(a); continue; }
+      if (offstage && offstage.rec.uid === f.uid) { offstage.rec = f; continue; }
+      const swapped = justSwapped === f.uid && P;
+      const at = swapped ? randomPoint(0.3) : undefined;
+      const n = makeActor(f, swapped ? { at, splash: true } : undefined);
+      if (!n) continue;
+      if (swapped) { n.depth = 0; splash(at.x, at.y, FD.TIER_MAP[n.sp.tier].color, false); justSwapped = null; }
+      next.push(n);
     }
     actors = next;
     if (P) assignFish();
@@ -184,6 +192,25 @@
   }
 
   const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
+
+  // 干活的鱼之间至少隔开这么远（CSS 像素，椭圆：横向 / 纵向）
+  const SEP_X = 125, SEP_Y = 62;
+  /** 给干活的鱼挑目的地：随机试几个点，选离其他干活的鱼（现在的位置和要去的地方）最远的 */
+  function spreadPoint(a) {
+    let best = null, bestD = -1;
+    for (let k = 0; k < 8; k++) {
+      const p = randomPoint(0.16);
+      let dmin = Infinity;
+      for (const b of actors) {
+        if (b === a || !b.session) continue;
+        dmin = Math.min(dmin,
+          Math.hypot((p.x - b.fish.x) / (SEP_X * S), (p.y - b.fish.y) / (SEP_Y * S)),
+          b.target ? Math.hypot((p.x - b.target.x) / (SEP_X * S), (p.y - b.target.y) / (SEP_Y * S)) : Infinity);
+      }
+      if (dmin > bestD) { bestD = dmin; best = p; }
+    }
+    return best || randomPoint(0.16);
+  }
 
   function updateActor(a, dt, lure) {
     const sw = a.sp.swim, fish = a.fish, ss = a.session;
@@ -211,7 +238,7 @@
       a.target = { x: lure.x + a.lureOff.x, y: lure.y + a.lureOff.y };
       mul = 1.25;
     } else if (time > a.retarget || Math.hypot(a.target.x - fish.x, a.target.y - fish.y) < fish.L * 0.6) {
-      a.target = randomPoint(0.16);
+      a.target = ss ? spreadPoint(a) : randomPoint(0.16);
       a.retarget = time + (sw.mode === 'lazy' ? 15 + Math.random() * 20 : sw.mode === 'glide' ? 5 + Math.random() * 6 : 3 + Math.random() * 6);
       a.lureOff = null;
     }
@@ -223,8 +250,24 @@
     if (sw.mode === 'jitter') fish.angle += (Math.random() - 0.5) * dt * 7;
     if (sw.mode === 'lazy') { mul *= 0.35; if (time > a.nextFlip) { a.flip = 1.3; a.nextFlip = time + 18 + Math.random() * 25; } }
 
+    // 干活的鱼（挂着名牌和气泡）互相让开，免得字叠在一起：名牌和气泡都是横着的，所以横向要让得更远
+    let want = Math.atan2(a.target.y - fish.y, a.target.x - fish.x);
+    if (ss && !a.hooking) {
+      let ax = 0, ay = 0;
+      for (const b of actors) {
+        if (b === a || !b.session || b.hooking || b.appearAt) continue;
+        const dx = (fish.x - b.fish.x) / (SEP_X * S), dy = (fish.y - b.fish.y) / (SEP_Y * S);
+        const d = Math.hypot(dx, dy);
+        if (d < 1) { const k = d > 1e-3 ? (1 - d) / d : 1; ax += (d > 1e-3 ? dx : Math.random() - 0.5) * k; ay += (d > 1e-3 ? dy : Math.random() - 0.5) * k; }
+      }
+      if (ax || ay) {
+        const tx = a.target.x - fish.x, ty = a.target.y - fish.y, tl = Math.hypot(tx, ty) || 1;
+        want = Math.atan2(ty / tl + ay * 2.5, tx / tl + ax * 2.5);
+        mul = Math.max(mul, 1.3);
+        if (Math.hypot(ax, ay) > 0.6) a.retarget = Math.min(a.retarget, time + 0.5);   // 挤得太近：尽快换个远一点的目的地
+      }
+    }
     const turn = (sw.mode === 'glide' ? 1.2 : 2.4) * (1 + a.burst);
-    const want = Math.atan2(a.target.y - fish.y, a.target.x - fish.x);
     fish.angle += Math.max(-turn * dt, Math.min(turn * dt, wrap(want - fish.angle)));
     const look = fish.L * 0.9;
     if (!insidePond(fish.x + Math.cos(fish.angle) * look, fish.y + Math.sin(fish.angle) * look, 0.1)) {
@@ -542,7 +585,10 @@
     ctx.save();
     ctx.clip(clipPath);
     if (theme.under) theme.under(ctx, P, time);
-    const sorted = actors.slice().sort((p, q) => q.depth - p.depth);
+    for (const a of actors) {     // 刚抽到的鱼按顺序一条条溅水花出现
+      if (a.appearAt && time >= a.appearAt) { a.appearAt = 0; a.grow = 0.2; a.burst = 1.5; splash(a.fish.x, a.fish.y, a.splashColor, a.bigSplash); }
+    }
+    const sorted = actors.filter((a) => !a.appearAt).sort((p, q) => q.depth - p.depth);
     const sh = theme.shadow || { color: 'rgba(40,120,130,0.18)', off: 1 };
     ctx.fillStyle = sh.color;
     for (const a of sorted) {
@@ -573,16 +619,18 @@
     if (theme.over) theme.over(ctx, P, time);
 
     // 浮漂和粒子画在全分辨率的覆盖层上（像素风下文字也清晰）
-    const busy = sessions.size || particles.length || rod || floaters.length || mode === 'fish' || cardFish;
+    const busy = sessions.size || particles.length || rod || floaters.length || mode === 'fish' || cardFish || pendOpen;
     if (busy || overlayDirty) {
       octx.setTransform(DPR, 0, 0, DPR, 0, 0);
       octx.clearRect(0, 0, W, H);
       drawSessionsOverlay(octx);
+      drawPendTarget(octx);
       drawRod(octx);
       drawParticles(octx, dt);
       overlayDirty = !!busy;
     }
     if (cardFish) drawCardFish();
+    if (pendOpen && pendDraw) drawPendFish();
     pulseHud();
     if (now - lastHud > 500) { lastHud = now; renderEta(); updateTip(); }
   }
@@ -598,6 +646,9 @@
     const on = dot.classList.contains('on') || need;
     dot.style.transform = on ? `scale(${0.75 + 0.25 * Math.abs(Math.sin(time * (need ? 4.5 : 2)))})` : '';
     pill.style.transform = need ? `translateY(${-Math.max(0, Math.sin(time * 5)) * 2}px)` : '';
+    const k = 1 - (time - coinBumpAt) / 0.6;               // 金币到账时跳一下
+    const cs = k > 0 ? `scale(${(1 + 0.4 * Math.sin(k * Math.PI)).toFixed(3)})` : '';
+    if (cs !== coinScale) { coinScale = cs; $('coins').style.transform = cs; }
   }
 
   function renderStatus() {
@@ -642,9 +693,34 @@
 
   function updateCount() {
     if (!state) return;
-    $('count').textContent = `🐟 ${actors.length}/${state.fish.length}`;
+    const pend = state.fish.filter((f) => f.pending).length;
+    $('count').textContent = `🐟 ${actors.length}`;
+    $('count').title = `鱼塘里 ${actors.length} / ${state.settings.pondCapacity} 条，一共 ${state.fish.length} 条${pend ? `（待选 ${pend} 条）` : ''}`;
+    setCoins(state.coins || 0);
+    $('pendN').textContent = pend;
+    $('pendBtn').classList.toggle('show', pend > 0 && !pendOpen);
     document.querySelector('[data-act="pin"]').classList.toggle('off', !state.settings.alwaysOnTop);
   }
+
+  // ───── 金币 ─────
+  let shownCoins = null, coinBumpAt = -9, coinScale = '';
+  function setCoins(n) {
+    if (shownCoins != null && n > shownCoins) coinBumpAt = time;
+    shownCoins = n;
+    $('coins').textContent = `🪙 ${n}`;
+    $('coins').classList.toggle('ready', n >= FD.DRAW_COST);
+    updateDrawCard();
+  }
+  /** 金币到账：状态条上的金币跳一下，旁边飘个 +N */
+  function coinGain(n) {
+    if (!n) return;
+    const r = $('coins').getBoundingClientRect();
+    floater(`+${n} 🪙`, r.left + r.width / 2, r.bottom + 12, '#ffd166', n >= 50);
+    if (state) setCoins((state.coins || 0));
+    coinBumpAt = time;
+  }
+  const gradeRec = (f) => { const sp = FD.SPECIES_MAP[f.speciesId]; return (sp ? FD.tierRank(sp.tier) : 0) * 10 + (f.shiny ? 5 : 0); };
+  const coinsRec = (f) => { const sp = FD.SPECIES_MAP[f.speciesId]; return sp ? FD.coinValue(sp, f.size, f.shiny) : 1; };
 
   let bannerTimer = null;
   function showBanner(ev) {
@@ -654,12 +730,92 @@
     const grade = FD.sizeGrade(sp, ev.fish.size);
     const tags = [ev.isNew ? 'NEW' : '', ev.fish.shiny ? '✨闪光' : '', grade].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join('');
     const rp = ev.replaced && FD.SPECIES_MAP[ev.replaced.speciesId];
-    const sub = [ev.pity ? '保底触发！' : '', rp ? `替换了【${FD.TIER_MAP[rp.tier].name}】${rp.name}（放进鱼篓了）` : '', ev.fish.inPond ? '' : '没比塘里的鱼高级，先放进鱼篓'].filter(Boolean).join(' · ');
-    b.innerHTML = `🎣 <span class="tier">【${tier.name}】</span>${sp.name} · ${ev.fish.size}cm${tags}${sub ? `<span class="sub">${sub}</span>` : ''}`;
+    const sub = [
+      ev.pity ? '保底触发！' : ev.guaranteed ? '十连保底！' : '',
+      rp ? `换下了【${FD.TIER_MAP[rp.tier].name}】${rp.name}，卖了 ${ev.replaced.coins} 🪙` : '',
+      ev.sold ? (ev.soldWhy === 'auto' ? `按设置自动卖掉，+${ev.sold} 🪙` : `比塘里的鱼都普通，卖了 ${ev.sold} 🪙`) : '',
+      ev.pending ? '鱼塘满了，先放进待选，点左下角 📥 挑一挑' : '',
+    ].filter(Boolean).join(' · ');
+    b.innerHTML = `🎰 <span class="tier">【${tier.name}】</span>${sp.name} · ${ev.fish.size}cm${tags}${sub ? `<span class="sub">${sub}</span>` : ''}`;
     b.classList.add('show');
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(() => b.classList.remove('show'), FD.tierRank(ev.tier) >= 4 ? 7000 : 4500);
   }
+
+  /** 多抽的横幅：最好的那条 + 去向统计 */
+  function showDrawSummary(ev) {
+    const rs = ev.results, best = rs.slice().sort((a, b) => FD.tierRank(b.tier) - FD.tierRank(a.tier) || (b.fish.shiny - a.fish.shiny))[0];
+    const tier = FD.TIER_MAP[best.tier], sp = FD.SPECIES_MAP[best.fish.speciesId];
+    const inPond = rs.filter((r) => r.fish.inPond).length, pend = rs.filter((r) => r.pending).length, sold = rs.filter((r) => r.sold);
+    const coins = sold.reduce((s, r) => s + r.sold, 0) + rs.reduce((s, r) => s + (r.replaced ? r.replaced.coins : 0), 0);
+    const sub = [`进塘 ${inPond} 条`, pend ? `待选 ${pend} 条` : '', sold.length ? `卖了 ${sold.length} 条` : '', coins ? `+${coins} 🪙` : ''].filter(Boolean).join(' · ');
+    showNotice(`🎰 ${ev.count} 连：最好的是 <span class="tier">【${tier.name}】</span>${best.fish.shiny ? '✨' : ''}${escHtml(sp.name)}`, sub, tier.color, FD.tierRank(best.tier) >= 3 ? 7000 : 5000, true);
+  }
+
+  function showNotice(text, sub, color, ms, html) {
+    const b = $('banner');
+    b.style.setProperty('--c', color || '#4fc8c0');
+    b.innerHTML = `${html ? text : escHtml(text)}${sub ? `<span class="sub">${escHtml(sub)}</span>` : ''}`;
+    b.classList.add('show');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => b.classList.remove('show'), ms || 4500);
+  }
+
+  // ───── 抽鱼卡片 ─────
+  let drawOpen = false, drawBusy = false;
+  function openDraw() {
+    if (pendOpen) closePending();
+    if (cardFish) closeCard('back');
+    closeMenu();
+    drawOpen = true;
+    $('dcResult').innerHTML = '';
+    $('dcRates').innerHTML = FD.TIERS.map((t) => `<span style="--c:${t.color}">${t.name} ${+(t.prob * 100).toFixed(1)}%</span>`).join('');
+    $('dcAuto').value = (state && state.settings.autoSell) || 'none';
+    updateDrawCard();
+    $('drawCard').classList.add('show');
+    setIgnore(false);
+    $('tip').classList.remove('show');
+  }
+  function closeDraw() { drawOpen = false; $('drawCard').classList.remove('show'); }
+  function updateDrawCard() {
+    if (!drawOpen || !state) return;
+    const c = state.coins || 0, n = Math.min(100, Math.floor(c / FD.DRAW_COST));
+    $('dcCoins').textContent = `🪙 ${c}`;
+    $('drawCard').querySelector('[data-dc="1"]').disabled = drawBusy || c < FD.DRAW_COST;
+    $('drawCard').querySelector('[data-dc="10"]').disabled = drawBusy || c < FD.TEN_COST;
+    $('drawCard').querySelector('[data-dc="-1"]').disabled = drawBusy || n < 2;
+    $('dcMax').textContent = n >= 2 ? `${n} 次 · ${n * FD.DRAW_COST} 🪙` : '至少 2 次';
+    const left = FD.PITY_EPIC - (state.stats.sinceEpic || 0);
+    const need = Math.max(0, FD.DRAW_COST - c);
+    $('dcPity').textContent = need ? `再攒 ${need} 🪙 就能抽` : `再抽 ${left} 次必出史诗+`;
+  }
+  async function doDraw(n) {
+    if (drawBusy || !state) return;
+    if (!drawOpen) openDraw();
+    drawBusy = true; updateDrawCard();
+    const r = await api.draw(n);
+    if (!r || !r.ok) showNotice(r ? r.msg : '抽不了', '', '#ff8a8a', 3000);
+    setTimeout(() => { drawBusy = false; updateDrawCard(); }, 450);   // 防连点
+  }
+  /** 卡片里列出这次抽到的鱼，一条条弹出来 */
+  function showDrawResult(ev) {
+    const box = $('dcResult');
+    const where = (r) => r.fish.inPond ? '进塘' : r.pending ? '待选' : r.sold ? `+${r.sold}🪙` : '鱼篓';
+    const list = ev.results.slice().sort((a, b) => FD.tierRank(b.tier) - FD.tierRank(a.tier));
+    const show = list.slice(0, 20);
+    box.innerHTML = show.map((r) => {
+      const t = FD.TIER_MAP[r.tier], sp = FD.SPECIES_MAP[r.fish.speciesId], hi = FD.tierRank(r.tier) >= 3 || r.fish.shiny;
+      return `<span class="r ${hi ? 'hi' : ''}" style="--c:${t.color}"><b>${t.name}</b> ${r.fish.shiny ? '✨' : ''}${escHtml(sp.name)}${r.isNew ? ' 🆕' : ''}<i>${where(r)}</i></span>`;
+    }).join('') + (list.length > show.length ? `<span class="sum">……还有 ${list.length - show.length} 条普通的</span>` : '');
+    [...box.querySelectorAll('.r')].forEach((el, i) => setTimeout(() => el.classList.add('in'), 60 + i * 70));
+  }
+  $('coins').addEventListener('click', (e) => { e.stopPropagation(); drawOpen ? closeDraw() : openDraw(); });
+  $('coins').addEventListener('dblclick', (e) => e.stopPropagation());
+  document.querySelectorAll('#drawCard [data-dc]').forEach((b) => b.addEventListener('click', () => {
+    const v = b.dataset.dc;
+    if (v === 'close') closeDraw(); else doDraw(Number(v));
+  }));
+  $('dcAuto').addEventListener('change', (e) => api.setSettings({ autoSell: e.target.value }));
 
   // ───────────────────── 提示 / 交互 ─────────────────────
   function fishAt(x, y) {
@@ -678,7 +834,9 @@
   }
   // 顶部状态条和工具按钮的范围（留一点余量，方便点到）
   function overHud(x, y) {
-    for (const el of [$('statusPill'), document.querySelector('.tools'), cardFish ? $('catchCard') : null, menuOpen ? $('ctxMenu') : null]) {
+    const pb = $('pendBtn');
+    for (const el of [$('statusPill'), document.querySelector('.tools'), cardFish ? $('catchCard') : null, menuOpen ? $('ctxMenu') : null,
+      pendOpen ? $('pendCard') : null, pb.classList.contains('show') ? pb : null, drawOpen ? $('drawCard') : null]) {
       if (!el) continue;
       const r = el.getBoundingClientRect(), pad = 6;
       if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return true;
@@ -731,6 +889,11 @@
     if (e.button !== 0) return;
     const x = e.clientX, y = e.clientY;
     if (menuOpen) return;
+    if (pendOpen) {                                        // 挑待选时：直接点塘里的鱼来选要换下来的那条
+      const a = fishAt(x, y);
+      if (a && a.rec.inPond) selectPendTarget(a.rec.uid);
+      return;
+    }
     if (mode === 'fish') { fishingClick(x, y); return; }   // 钓鱼模式：抛竿 / 收竿 / 连点拉鱼
     const ss = sessionAt(x, y);
     if (ss) {
@@ -772,14 +935,19 @@
     const tier = a && FD.TIER_MAP[a.sp.tier];
     const head = a
       ? `<div class="cm-head"><b style="color:${tier.color}">【${tier.name}】</b>${a.rec.shiny ? '✨' : ''}${escAttr(a.sp.name)}<small>${a.rec.size} cm · 约 ${FD.formatWeight(FD.weightOf(a.sp, a.rec.size))}${a.session ? ` · 替 ${escAttr(a.session.label || a.session.ag.project)} 干活` : ''}</small></div>`
-      : `<div class="cm-head">🐟 桌面鱼塘<small>${actors.length} 条鱼在游${sessions.size ? ` · ${sessions.size} 个 AI 在干活` : ''}</small></div>`;
+      : `<div class="cm-head">🐟 桌面鱼塘<small>${actors.length} 条鱼在游 · 🪙 ${(state && state.coins) || 0}${sessions.size ? ` · ${sessions.size} 个 AI 在干活` : ''}</small></div>`;
+    const pend = pendingList().length;
+    const pendItem = pend ? `<button class="cm-item" data-a="pending"><span>📥</span>挑待选的鱼<i>${pend} 条</i></button>` : '';
     const fishItems = a
       ? `<button class="cm-item" data-a="hook"><span>🎣</span>钓起这条<i>要拉 ${FD.reelClicks(a.sp, a.rec.size)} 下</i></button>
-         <button class="cm-item" data-a="basket"><span>🧺</span>收进鱼篓</button>`
+         <button class="cm-item" data-a="basket"><span>🧺</span>收进鱼篓</button>
+         <button class="cm-item" data-a="sell"><span>🪙</span>卖掉这条<i>+${FD.coinValue(a.sp, a.rec.size, a.rec.shiny)} 🪙</i></button>`
       : inWater ? `<button class="cm-item" data-a="feed"><span>🍤</span>在这里撒鱼食</button>` : '';
+    const coins = (state && state.coins) || 0;
     m.innerHTML = `${head}
       <div class="cm-seg"><button data-m="feed" class="${mode === 'feed' ? 'on' : ''}">🍤 喂鱼</button><button data-m="fish" class="${mode === 'fish' ? 'on' : ''}">🎣 钓鱼</button></div>
-      ${fishItems}
+      <div class="cm-seg cm-draw"><button data-d="1" ${coins < FD.DRAW_COST ? 'disabled' : ''}>🎰 抽一次 <i>${FD.DRAW_COST}🪙</i></button><button data-d="10" ${coins < FD.TEN_COST ? 'disabled' : ''}>十连 <i>${FD.TEN_COST}🪙</i></button><button data-d="open" title="打开抽鱼">⋯</button></div>
+      ${fishItems}${pendItem}
       <div class="cm-sep"></div>
       <button class="cm-item" data-a="dex"><span>📖</span>图鉴 / 我的鱼</button>
       <div class="cm-label">🎨 风格<em id="cmThemeName">${escAttr(theme.name)}</em></div>
@@ -816,11 +984,24 @@
     const { x, y, fish } = menuCtx;
     if (el.dataset.m) { if (el.dataset.m !== mode) setMode(el.dataset.m); closeMenu(); return; }
     if (el.dataset.t) { api.setSettings({ theme: el.dataset.t }); closeMenu(); return; }
+    if (el.dataset.d) { closeMenu(); if (el.dataset.d === 'open') openDraw(); else doDraw(Number(el.dataset.d)); return; }
     const act = el.dataset.a;
+    if (act === 'sell' && fish && !el.dataset.armed) {      // 卖鱼要再点一次确认
+      el.dataset.armed = '1'; el.classList.add('warn');
+      el.innerHTML = `<span>🪙</span>再点一次确认卖掉<i>+${FD.coinValue(fish.sp, fish.rec.size, fish.rec.shiny)} 🪙</i>`;
+      return;
+    }
     closeMenu();
+    if (act === 'sell' && fish) {
+      if (fish.session) releaseActor(fish.session);
+      const { x: fx, y: fy } = fish.fish;
+      api.sell(fish.rec.uid).then((r) => { if (r && r.ok) { splash(fx, fy, null, false); coinGain(r.coins); } });
+      return;
+    }
     if (act === 'feed') dropFood(x, y);
     else if (act === 'hook' && fish && !rod) { if (mode !== 'fish') setMode('fish'); castAt(fish.fish.x, fish.fish.y, fish); }
     else if (act === 'basket' && fish) { if (fish.session) releaseActor(fish.session); api.setInPond(fish.rec.uid, false); }
+    else if (act === 'pending') openPending(0);
     else if (act === 'dex') api.openPanel('dex');
     else if (act === 'settings') api.openPanel('settings');
     else if (act === 'hide') api.hidePond();
@@ -917,7 +1098,8 @@
     const a = rod.target;
     if (a) {
       a.hooking = null; a.reelScale = null; a.reelAlpha = null;
-      if (putBack && !actors.includes(a)) {
+      // 放回去之前确认这条鱼还在塘里、也没有被重新建出来（卡片开着时可能收到过状态更新）
+      if (putBack && !actors.includes(a) && !actors.some((x) => x.rec.uid === a.rec.uid) && state && state.fish.some((f) => f.uid === a.rec.uid && f.inPond)) {
         const p = randomPoint(0.25);
         a.fish.x = p.x; a.fish.y = p.y; a.grow = 0.3; a.burst = 1.2;
         actors.push(a);
@@ -1087,6 +1269,7 @@
     const clicks = rod ? rod.clicks : 0;
     $('ccMeta').textContent = `${a.rec.size} cm · 约 ${FD.formatWeight(FD.weightOf(a.sp, a.rec.size))}${grade ? ' · ' + grade : ''}${clicks ? ` · 拉了 ${clicks} 下` : ''}${a.session ? ` · 正在替 ${a.session.label || a.session.ag.project} 干活` : ''}`;
     $('ccDesc').textContent = a.sp.desc;
+    $('ccSell').textContent = `卖 ${FD.coinValue(a.sp, a.rec.size, a.rec.shiny)}🪙`;
     card.classList.add('show');
     const c = $('ccCanvas');
     c.width = Math.round(c.clientWidth * DPR); c.height = Math.round(c.clientHeight * DPR);
@@ -1108,11 +1291,131 @@
     $('catchCard').classList.remove('show');
     cardFish = null;
     if (action === 'basket') { if (a.session) releaseActor(a.session); api.setInPond(a.rec.uid, false); endRod(false); }
-    else if (action === 'release') { if (a.session) releaseActor(a.session); api.release(a.rec.uid); endRod(false); }
+    else if (action === 'release') { if (a.session) releaseActor(a.session); api.sell(a.rec.uid).then((r) => r && r.ok && coinGain(r.coins)); endRod(false); }
     else endRod(true);
     assignFish();
   }
   document.querySelectorAll('#catchCard [data-cc]').forEach((b) => b.addEventListener('click', () => closeCard(b.dataset.cc)));
+
+  // ───── 待选：鱼塘满了、和塘里同级的新鱼，等你挑 ─────
+  let pendOpen = false, pendRec = null, pendIdx = 0, pendSel = null, pendHover = null, pendDraw = null, pendCtx = null, justSwapped = null;
+  const pendingList = () => (state ? state.fish.filter((f) => f.pending).sort((a, b) => a.caughtAt - b.caughtAt) : []);
+
+  function openPending(i) {
+    const list = pendingList();
+    if (!list.length) { closePending(); return; }
+    if (cardFish) closeCard('back');
+    if (drawOpen) closeDraw();
+    closeMenu();
+    pendIdx = clamp(i == null ? pendIdx : i, 0, list.length - 1);
+    const f = list[pendIdx], sp = FD.SPECIES_MAP[f.speciesId], tier = FD.TIER_MAP[sp.tier];
+    pendOpen = true; pendRec = f; pendSel = null;
+    const card = $('pendCard');
+    card.style.setProperty('--c', tier.color);
+    $('pcIdx').textContent = list.length > 1 ? `第 ${pendIdx + 1} / ${list.length} 条` : '';
+    $('pcTitle').innerHTML = `<span style="color:${tier.color}">【${tier.name}】</span>${f.shiny ? '✨' : ''}${escHtml(sp.name)}`;
+    const grade = FD.sizeGrade(sp, f.size);
+    $('pcMeta').textContent = `${f.size} cm · 约 ${FD.formatWeight(FD.weightOf(sp, f.size))}${grade ? ' · ' + grade : ''}`;
+    $('pcSell').textContent = `卖掉 +${coinsRec(f)}🪙`;
+    // 塘里的鱼：从最普通、最小的开始列
+    const pond = state.fish.filter((x) => x.inPond).sort((a, b) => gradeRec(a) - gradeRec(b) || a.size - b.size);
+    $('pcList').innerHTML = pond.map((x) => {
+      const s2 = FD.SPECIES_MAP[x.speciesId], t2 = FD.TIER_MAP[s2.tier];
+      return `<button data-uid="${x.uid}" style="--c:${t2.color}" title="【${t2.name}】${escHtml(s2.name)}，换下来得 ${coinsRec(x)} 金币"><span class="d"></span>${x.shiny ? '✨' : ''}${escHtml(s2.name)} ${x.size}cm<i>${coinsRec(x)}🪙</i></button>`;
+    }).join('');
+    const room = pond.length < state.settings.pondCapacity;      // 塘里刚空出位置：不用换，直接放
+    $('pcSwap').disabled = !room;
+    $('pcSwap').textContent = room ? '放进鱼塘' : '换进来';
+    card.classList.add('show');
+    $('pendBtn').classList.remove('show');
+    const c = $('pcCanvas');
+    c.width = Math.round(c.clientWidth * DPR); c.height = Math.round(c.clientHeight * DPR);
+    pendCtx = c.getContext('2d');
+    pendDraw = FR.createFish(f, 34, theme.fish);
+    setIgnore(false);
+    $('tip').classList.remove('show');
+  }
+
+  function closePending() {
+    pendOpen = false; pendRec = null; pendSel = null; pendHover = null; pendDraw = null;
+    $('pendCard').classList.remove('show');
+    overlayDirty = true;
+    updateCount();
+  }
+
+  /** 状态更新后：当前这条已经处理掉了就看下一条，没有了就关掉 */
+  function refreshPending() {
+    if (!pendOpen) return;
+    const list = pendingList();
+    if (!list.length) { closePending(); return; }
+    const i = pendRec ? list.findIndex((f) => f.uid === pendRec.uid) : -1;
+    const targetGone = pendSel && !state.fish.some((f) => f.uid === pendSel && f.inPond);
+    if (i < 0 || targetGone) openPending(Math.min(pendIdx, list.length - 1));
+    else $('pcIdx').textContent = list.length > 1 ? `第 ${i + 1} / ${list.length} 条` : '';
+  }
+
+  function selectPendTarget(uid) {
+    pendSel = uid;
+    for (const b of $('pcList').children) b.classList.toggle('on', b.dataset.uid === uid);
+    const t = state.fish.find((f) => f.uid === uid);
+    if (t) {
+      $('pcSwap').disabled = false;
+      $('pcSwap').textContent = `换掉${FD.SPECIES_MAP[t.speciesId].name}`;
+      const b = [...$('pcList').children].find((x) => x.dataset.uid === uid);
+      if (b) b.scrollIntoView({ block: 'nearest' });
+    }
+    overlayDirty = true;
+  }
+
+  function drawPendFish() {
+    const c = $('pcCanvas'), w = c.clientWidth, h = c.clientHeight;
+    pendCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    pendCtx.clearRect(0, 0, w, h);
+    FR.drawDisplayFish(pendCtx, pendDraw, time, { x: 0, y: 0, w, h }, { res: DPR * 1.2 });
+  }
+
+  /** 塘里被选中 / 鼠标指着的那条：画个圈，标上"换下" */
+  function drawPendTarget(g) {
+    if (!pendOpen) return;
+    for (const [uid, sel] of [[pendHover, false], [pendSel, true]]) {
+      const a = uid && actors.find((x) => x.rec.uid === uid);
+      if (!a) continue;
+      const f = a.fish;
+      g.save();
+      g.strokeStyle = sel ? '#ff8a3d' : 'rgba(255,170,80,0.8)'; g.lineWidth = 2 * S;
+      g.setLineDash([4 * S, 3 * S]); g.lineDashOffset = -time * 20;
+      g.beginPath(); g.ellipse(f.x, f.y, f.L * 0.8, f.L * 0.6, f.angle, 0, TAU); g.stroke();
+      g.restore();
+      if (sel) drawPill(g, f.x, f.y - f.L * 0.6 - 10 * S, `换下 +${coinsRec(a.rec)} 🪙`, '#ff8a3d', '#ffffff');
+    }
+  }
+
+  $('pendBtn').addEventListener('click', () => openPending(0));
+  $('pcList').addEventListener('click', (e) => { const b = e.target.closest('button[data-uid]'); if (b) selectPendTarget(b.dataset.uid); });
+  $('pcList').addEventListener('mouseover', (e) => { const b = e.target.closest('button[data-uid]'); pendHover = b ? b.dataset.uid : null; });
+  $('pcList').addEventListener('mouseleave', () => { pendHover = null; });
+  document.querySelectorAll('#pendCard [data-pc]').forEach((b) => b.addEventListener('click', async () => {
+    const f = pendRec;
+    if (!f) return;
+    const act = b.dataset.pc;
+    if (act === 'later') { closePending(); return; }
+    if (act === 'sell') {
+      const r = await api.sell(f.uid);
+      if (r && r.ok) coinGain(r.coins);
+    } else if (act === 'swap') {
+      const target = pendSel && actors.find((a) => a.rec.uid === pendSel);
+      justSwapped = f.uid;
+      const r = await api.swapIn(f.uid, pendSel);
+      if (!r || !r.ok) { justSwapped = null; floater((r && r.msg) || '换不了', W / 2, H / 2, '#ff8a8a'); return; }
+      if (target) {
+        if (target.session) releaseActor(target.session);
+        splash(target.fish.x, target.fish.y, null, false);
+        const i = actors.indexOf(target); if (i >= 0) actors.splice(i, 1);
+      }
+      coinGain(r.coins);
+    }
+    refreshPending();
+  }));
 
 
   document.querySelectorAll('.tools button').forEach((btn) => btn.addEventListener('click', () => {
@@ -1125,34 +1428,50 @@
   $('statusPill').addEventListener('dblclick', () => api.openPanel('stats'));
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (menuOpen) closeMenu(); else if (cardFish) closeCard('back'); else if (rod && (rod.phase === 'wait' || rod.phase === 'nibble')) retract('收竿'); else if (mode === 'fish') setMode('feed'); return; }
+    if (e.key === 'Escape') { if (menuOpen) closeMenu(); else if (drawOpen) closeDraw(); else if (pendOpen) closePending(); else if (cardFish) closeCard('back'); else if (rod && (rod.phase === 'wait' || rod.phase === 'nibble')) retract('收竿'); else if (mode === 'fish') setMode('feed'); return; }
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.tagName === 'SELECT') return;
+    // 快捷键：D 抽一次、T 十连
+    if (e.key === 'd' || e.key === 'D') { doDraw(1); return; }
+    if (e.key === 't' || e.key === 'T') { doDraw(10); return; }
     if (!state || !state.dev) return;
     const tiers = { 1: 'common', 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'legendary', 6: 'mythic' };
     if (e.key === 'c') api.devCatch();
     else if (tiers[e.key]) api.devCatch(tiers[e.key]);
-    else if (e.key === 't') { const i = TH.THEMES.indexOf(theme); api.setSettings({ theme: TH.THEMES[(i + 1) % TH.THEMES.length].id }); }
+    else if (e.key === 'y') { const i = TH.THEMES.indexOf(theme); api.setSettings({ theme: TH.THEMES[(i + 1) % TH.THEMES.length].id }); }
   });
 
   // ───────────────────── 主进程事件 ─────────────────────
   api.onProgress((p) => { prog = p; progAt = performance.now(); renderStatus(); renderEta(); });
-  api.onState((s) => { state = s; applyTheme(s.settings.theme); syncActors(); syncSessions(); });
+  api.onState((s) => { state = s; applyTheme(s.settings.theme); syncActors(); syncSessions(); refreshPending(); });
   api.onAgents((list) => { agents = list; syncSessions(); });
-  api.onCatch((ev) => {
+  /** 抽到鱼：进塘的一条条溅水花出现，被替换的溅水花消失，卖掉的飘金币 */
+  api.onDraw((ev) => {
     if (!state || !P) return;
-    state.fish.push(ev.fish);
-    if (ev.replaced) {   // 被替换的鱼溅起水花游走
-      const old = state.fish.find((f) => f.uid === ev.replaced.uid);
-      if (old) old.inPond = false;
-      const i = actors.findIndex((a) => a.rec.uid === ev.replaced.uid);
-      if (i >= 0) { const f = actors[i].fish; splash(f.x, f.y, null, false); actors.splice(i, 1); }
+    const results = ev.results || [];
+    const gone = new Set([...results.map((r) => r.replaced && r.replaced.uid), ...(ev.autoSold || []).map((x) => x.uid)].filter(Boolean));
+    for (const r of results) if (!r.sold) state.fish.push(r.fish);
+    if (gone.size) state.fish = state.fish.filter((f) => !gone.has(f.uid));
+    for (const uid of gone) {
+      const i = actors.findIndex((a) => a.rec.uid === uid);
+      if (i >= 0) { const a = actors[i]; if (a.session) releaseActor(a.session); splash(a.fish.x, a.fish.y, null, false); actors.splice(i, 1); }
     }
-    const at = randomPoint(0.3);
-    const big = FD.tierRank(ev.tier) >= 4;
-    splash(at.x, at.y, FD.TIER_MAP[ev.tier].color, big);
-    if (ev.fish.inPond) { const a = makeActor(ev.fish, { at, splash: true }); if (a) { a.depth = 0; actors.push(a); } }
+    state.coins = ev.coins;
+    results.filter((r) => r.fish.inPond && state.fish.some((f) => f.uid === r.fish.uid)).forEach((r, i) => {
+      const at = randomPoint(0.3);
+      const a = makeActor(r.fish, { at, splash: true });
+      if (!a) return;
+      a.depth = 0; a.appearAt = time + i * 0.16; a.splashColor = FD.TIER_MAP[r.tier].color; a.bigSplash = FD.tierRank(r.tier) >= 4;
+      actors.push(a);
+    });
     updateCount();
-    showBanner(ev);
+    if (results.length === 1) showBanner(results[0]); else showDrawSummary(ev);
+    const earned = results.reduce((s, r) => s + (r.replaced ? r.replaced.coins : 0) + (r.sold || 0), 0) + (ev.autoSold || []).reduce((s, x) => s + x.coins, 0);
+    if (earned) setTimeout(() => coinGain(earned), 500);
+    if (drawOpen) showDrawResult(ev);
+    refreshPending();
   });
+  api.onCoin((ev) => { if (state) state.coins = ev.coins; coinGain(ev.gained); updateDrawCard(); });
+  api.onNotice((n) => showNotice(n.text, n.sub, n.color, n.ms));
   api.onDebug('hover', () => {
     const a = actors.find((x) => x.sp.tier === 'legendary') || actors[0];
     if (a) { mouse.x = a.fish.x; mouse.y = a.fish.y; updateTip(); }
@@ -1160,6 +1479,13 @@
   api.onDebug('agents', (list) => { agents = list; syncSessions(); });
   api.onDebug('fishclick', () => fishingClick(rod ? rod.x : W / 2, rod ? rod.y : H / 2));
   api.onDebug('menu', () => { const a = actors.find((x) => !x.session) || actors[0]; openMenu(a ? a.fish.x : W / 2, a ? a.fish.y : H / 2); });
+  api.onDebug('draw', (v) => { if (v === 'open') openDraw(); else if (v === 'close') closeDraw(); else doDraw(v); });
+  api.onDebug('pending', (sel) => {
+    closeMenu();
+    if (sel === null) { closePending(); return; }
+    if (!pendOpen) openPending(0);
+    if (sel) { const b = $('pcList').firstElementChild; if (b) selectPendTarget(b.dataset.uid); }
+  });
   window.__rod = () => (rod ? { phase: rod.phase, need: rod.need, progress: rod.progress } : null);
   api.onDebug('fishing', () => { setMode('fish'); const a = actors.filter((x) => !x.session).sort((p, q) => gradeOf(q) - gradeOf(p))[0]; if (a) castAt(a.fish.x, a.fish.y, a); });
   // 预热：让鱼先游一会儿再截图
