@@ -128,7 +128,7 @@
       <h3><span style="color:${t.color}">【${t.name}】</span>${shinyPreview ? '✨' : ''}${esc(s.name)}</h3>
       <p class="desc">${esc(s.desc)}</p>
       <div class="kv">
-        <div><b>${pct(s.prob)}</b><span>抽一次抽到它的概率</span></div>
+        <div><b>${pct(s.prob)}</b><span>普通鱼饵钓一竿钓到它的概率</span></div>
         <div><b>${s.size[0]} ~ ${s.size[1]} cm</b><span>体长范围</span></div>
         <div><b>${d.count || 0} 条</b><span>累计钓到</span></div>
         <div><b>${d.maxSize ? d.maxSize + ' cm' : '-'}</b><span>最大纪录</span></div>
@@ -178,7 +178,7 @@
     </div>
     ${pending ? `<div class="hint" style="margin:-4px 0 12px">📥 鱼塘满了，这 ${pending} 条和塘里最普通的鱼同级，等你决定：「换进鱼塘」会把塘里最普通、最小的那条换成金币；也可以直接把新鱼换成金币。想自己挑换哪条，点桌面鱼塘左下角的 📥。</div>` : ''}`;
     if (!list.length) {
-      html += `<div class="empty">${all.length ? '这里还没有鱼' : '还没有鱼。<br>打开 Claude Code 或 Codex 干点活，AI 每干活 5 分钟得 1 枚金币，3 枚金币抽一次（点桌面鱼塘上的 🪙）。'}</div>`;
+      html += `<div class="empty">${all.length ? '这里还没有鱼' : '还没有鱼。<br>打开 Claude Code 或 Codex 干点活，AI 每干活 5 分钟得 1 枚金币，3 枚金币钓一竿（点桌面鱼塘上的 🪙）。'}</div>`;
     } else {
       html += '<div class="grid small">';
       for (const f of list.slice(0, mineLimit)) {
@@ -279,12 +279,12 @@
       <div class="stat"><div class="k">AI 累计工作</div><div class="v">${dur(st.activeSeconds)}</div><div class="s">这些时间里你都在摸鱼 😎</div></div>
       <div class="stat"><div class="k">Claude Code</div><div class="v">${dur(st.bySource.claude)}</div></div>
       <div class="stat"><div class="k">Codex</div><div class="v">${dur(st.bySource.codex)}</div></div>
-      <div class="stat"><div class="k">金币</div><div class="v" style="color:#c98a12">🪙 ${state.coins || 0}</div><div class="s">干活攒 ${st.coinsFromWork || 0} · 卖鱼 ${st.coinsEarned || 0} · 抽鱼花 ${st.coinsSpent || 0}</div></div>
+      <div class="stat"><div class="k">金币</div><div class="v" style="color:#c98a12">🪙 ${state.coins || 0}</div><div class="s">干活攒 ${st.coinsFromWork || 0} · 卖鱼 ${st.coinsEarned || 0} · 钓鱼花 ${st.coinsSpent || 0}</div></div>
       <div class="stat"><div class="k">下一枚金币</div><div class="v" id="stNext">-</div><div class="s" id="stNextS"></div></div>
-      <div class="stat"><div class="k">累计抽到</div><div class="v">${st.totalCatches} 条</div><div class="s">抽了 ${st.draws || 0} 次 · 平均每天 ${(st.totalCatches / days).toFixed(1)} 条</div></div>
+      <div class="stat"><div class="k">累计钓到</div><div class="v">${st.totalCatches} 条</div><div class="s">钓了 ${st.draws || 0} 竿${st.premiumCasts ? `（高级饵 ${st.premiumCasts} 竿）` : ''} · 平均每天 ${(st.totalCatches / days).toFixed(1)} 条</div></div>
       <div class="stat"><div class="k">当前拥有</div><div class="v">${state.fish.length} 条</div><div class="s">卖掉 ${st.sold || 0} 条${st.released ? `，旧版放生 ${st.released} 条` : ''}</div></div>
       <div class="stat"><div class="k">闪光个体</div><div class="v">${shinies} 条</div><div class="s">概率 1/${Math.round(1 / FD.SHINY_RATE)}</div></div>
-      <div class="stat"><div class="k">史诗保底</div><div class="v">${st.sinceEpic} / ${FD.PITY_EPIC}</div><div class="s">连续 ${FD.PITY_EPIC} 抽必出史诗以上</div></div>
+      <div class="stat"><div class="k">史诗保底</div><div class="v">${st.sinceEpic} / ${FD.PITY_EPIC}</div><div class="s">连续 ${FD.PITY_EPIC} 竿必出史诗以上</div></div>
     </div>
     <h2>AI 检测状态 <small>读取会话记录文件的修改时间，不读取内容</small></h2>
     <table><tr><th>来源</th><th>状态</th><th>活跃会话</th><th>最近活动</th></tr>
@@ -297,14 +297,14 @@
     <table><tr><th style="width:90px">稀有度</th><th style="width:70px">数量</th><th style="width:80px">实际</th><th style="width:80px">理论</th><th></th></tr>
     ${FD.TIERS.map((t) => { const n = st.byTier[t.id] || 0, r = st.totalCatches ? n / st.totalCatches : 0; return `<tr style="--tc:${t.color}"><td style="color:${t.color}">${t.name}</td><td>${n}</td><td>${pct(r)}</td><td>${pct(t.prob)}</td><td><div class="bar" style="width:${Math.min(100, r * 100 / 0.55 * 0.9)}%"></div></td></tr>`; }).join('')}
     </table>
-    <h2>最近抽到的鱼 <small>最多显示 40 条</small></h2>`;
+    <h2>最近钓到的鱼 <small>最多显示 40 条</small></h2>`;
     if (!state.log.length) html += '<div class="empty">还没有记录</div>';
     else {
       html += '<table><tr><th>时间</th><th>鱼</th><th>体长</th><th>备注</th></tr>';
       for (const l of state.log.slice(0, 40)) {
         const s = FD.SPECIES_MAP[l.speciesId]; if (!s) continue;
         const t = tierOf(s.tier);
-        html += `<tr><td>${date(l.at)}</td><td><span style="color:${t.color}">【${t.name}】</span>${l.shiny ? '✨' : ''}${esc(s.name)}</td><td>${l.size} cm</td><td style="color:var(--dim)">${[l.pity ? '保底' : '', l.sold ? `卖了 ${l.sold}🪙` : '', l.pending ? '待选' : '', l.reason === 'debug' ? '调试' : l.reason === 'demo' ? '演示' : l.reason === 'ai' ? '旧版自动钓' : ''].filter(Boolean).join(' ')}</td></tr>`;
+        html += `<tr><td>${date(l.at)}</td><td><span style="color:${t.color}">【${t.name}】</span>${l.shiny ? '✨' : ''}${esc(s.name)}</td><td>${l.size} cm</td><td style="color:var(--dim)">${[l.pity ? '保底' : '', l.sold ? `卖了 ${l.sold}🪙` : '', l.pending ? '待选' : '', l.reason === 'debug' ? '调试' : l.reason === 'demo' ? '演示' : l.reason === 'ai' ? '旧版自动钓' : l.reason === 'premium' ? '🦐 高级饵' : ''].filter(Boolean).join(' ')}</td></tr>`;
       }
       html += '</table>';
     }
@@ -339,15 +339,15 @@
     const st = state.settings;
     const opt = (v, cur, label) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
     root.innerHTML = `
-    <h2>金币与抽鱼</h2>
+    <h2>金币钓鱼</h2>
     <div class="form">
       <label class="k">赚金币</label>
       <div><b>AI 每干活 5 分钟 → 1 🪙</b>（固定）
         <div class="hint">多个 AI 会话同时干活按总工作量算：每多一个会话 +50%，最高 ×3。卖鱼也能换金币。</div></div>
-      <label class="k">抽鱼</label>
-      <div>抽一次 ${FD.DRAW_COST} 🪙 · 十连 ${FD.TEN_COST} 🪙（必出稀有及以上）· 连续 ${FD.PITY_EPIC} 抽必出史诗及以上
-        <div class="hint">点桌面鱼塘状态条上的 🪙 打开抽鱼；快捷键 D 抽一次、T 十连；右键菜单和托盘菜单里也能抽。</div></div>
-      <label class="k">抽到自动卖</label>
+      <label class="k">钓鱼</label>
+      <div>普通鱼饵：钓一竿 ${FD.DRAW_COST} 🪙 · 十连竿 ${FD.TEN_COST} 🪙（必出稀有及以上）<br>🦐 高级鱼饵：钓一竿 ${FD.PREMIUM_COST} 🪙，只钓稀有及以上（史诗 ${FD.PREMIUM_PROBS.epic * 100}% · 传说 ${FD.PREMIUM_PROBS.legendary * 100}% · 神话 ${FD.PREMIUM_PROBS.mythic * 100}%）<br>连续 ${FD.PITY_EPIC} 竿没出史诗及以上，第 ${FD.PITY_EPIC} 竿必出
+        <div class="hint">点桌面鱼塘状态条上的 🪙 打开金币钓鱼；快捷键 F 钓一竿、T 十连竿、G 高级鱼饵；右键菜单和托盘菜单里也能钓。</div></div>
+      <label class="k">钓到自动卖</label>
       <div><select id="sAutoSell">${opt('none', st.autoSell, '不自动卖')}${opt('common', st.autoSell, '普通鱼直接卖掉')}${opt('uncommon', st.autoSell, '优良及以下直接卖掉')}</select>
         <div class="hint">闪光的鱼不会被自动卖掉。</div></div>
       <label class="k">"正在工作"的判定窗口</label>
@@ -405,17 +405,17 @@
       <div>${agents.length ? `<div class="agents">${agents.map((a) => `<span class="agent">${{ needs_you: '🙋 需要你', done: '✅ 做完啦', waiting: '💬 等你回复', error: '⚠️ 出错了', working: '⏳ 干活中' }[a.state] || a.state} · ${esc(a.project)}</span>`).join('')}</div>` : `<span style="color:var(--dim)">${state.hooks.installed ? '暂时没有活跃的 Claude 会话' : '安装钩子后，这里会显示各个 Claude 会话的状态'}</span>`}</div>
     </div>
     <h2>概率与价格</h2>
-    <table><tr><th>稀有度</th><th>抽一次的概率</th><th>卖价</th><th>鱼种数</th><th>说明</th></tr>
-      ${FD.TIERS.map((t) => `<tr><td style="color:${t.color}">${t.name}</td><td>${pct(t.prob)}</td><td>${t.sell}~${Math.round(t.sell * 1.5)} 🪙</td><td>${FD.SPECIES.filter((s) => s.tier === t.id).length}</td><td style="color:var(--dim)">档位内按权重分配，每种鱼的概率见图鉴</td></tr>`).join('')}
-      <tr><td>✨ 闪光</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>×${FD.SHINY_SELL}</td><td>-</td><td style="color:var(--dim)">任何鱼都可能是异色闪光个体</td></tr>
-      <tr><td>保底</td><td>-</td><td>-</td><td>-</td><td style="color:var(--dim)">十连必出稀有及以上；连续 ${FD.PITY_EPIC} 抽没出史诗及以上，第 ${FD.PITY_EPIC} 抽必出</td></tr>
+    <table><tr><th>稀有度</th><th>普通鱼饵</th><th>🦐 高级鱼饵</th><th>卖价</th><th>鱼种数</th><th>说明</th></tr>
+      ${FD.TIERS.map((t) => `<tr><td style="color:${t.color}">${t.name}</td><td>${pct(t.prob)}</td><td>${FD.PREMIUM_PROBS[t.id] ? pct(FD.PREMIUM_PROBS[t.id]) : '-'}</td><td>${t.sell}~${Math.round(t.sell * 1.5)} 🪙</td><td>${FD.SPECIES.filter((s) => s.tier === t.id).length}</td><td style="color:var(--dim)">档位内按权重分配，每种鱼的概率见图鉴</td></tr>`).join('')}
+      <tr><td>✨ 闪光</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>×${FD.SHINY_SELL}</td><td>-</td><td style="color:var(--dim)">任何鱼都可能是异色闪光个体</td></tr>
+      <tr><td>保底</td><td>-</td><td>-</td><td>-</td><td>-</td><td style="color:var(--dim)">十连竿必出稀有及以上；连续 ${FD.PITY_EPIC} 竿没出史诗及以上，第 ${FD.PITY_EPIC} 竿必出</td></tr>
     </table>
     <div class="hint" style="margin-top:6px">卖价：个头越大越值钱，最多 +50%。</div>
     <h2>其他</h2>
     <div class="form">
       <label class="k">存档位置</label><div class="mono">${esc(state.userData)}</div>
       ${state.dev ? `<label class="k">调试（--dev 模式）</label><div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn" data-dev="">免费抽一条</button>
+        <button class="btn" data-dev="">免费钓一条</button>
         ${FD.TIERS.map((t) => `<button class="btn" data-dev="${t.id}" style="color:${t.color}">${t.name}</button>`).join('')}</div>` : ''}
       <label class="k">退出</label><div><button class="btn danger" id="sQuit">退出桌面鱼塘</button></div>
     </div>`;
@@ -469,7 +469,7 @@
     if (!state || !ev.results.length) return;
     const best = ev.results.slice().sort((a, b) => FD.tierRank(b.tier) - FD.tierRank(a.tier))[0];
     const s = FD.SPECIES_MAP[best.fish.speciesId];
-    toast(`🎰 ${ev.count > 1 ? `${ev.count} 连，最好的是` : '抽到'}【${tierOf(best.tier).name}】${best.fish.shiny ? '✨' : ''}${s.name} ${best.fish.size}cm${best.isNew ? '（图鉴新收录！）' : ''}`);
+    toast(`🎣 ${ev.count > 1 ? `钓了 ${ev.count} 竿，最好的是` : '钓到'}【${tierOf(best.tier).name}】${best.fish.shiny ? '✨' : ''}${s.name} ${best.fish.size}cm${best.isNew ? '（图鉴新收录！）' : ''}`);
   });
   api.onTab((t) => switchTab(t));
   api.onAgents((list) => {

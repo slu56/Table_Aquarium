@@ -21,17 +21,22 @@ const SHOT_DIR = flagValue('shot-dir'); // 自动截图到目录后退出（开�
 const GALLERY = flag('gallery');      // 生成全部风格的预览图
 if (DEMO) app.setPath('userData', path.join(app.getPath('temp'), 'desktop-fish-pond-demo'));
 if (GALLERY) app.setPath('userData', path.join(app.getPath('temp'), 'desktop-fish-pond-gallery'));
+const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
 // 透明悬浮窗在 Windows 上每帧都要从 GPU 回读画面，实测关闭硬件加速（软件渲染）反而更省 CPU。
-// 可在设置里打开"硬件加速"（重启生效），或用 --gpu / --no-gpu 临时指定。
+// macOS 的透明窗口走系统合成，开着硬件加速更省，所以 Mac 默认开。
+// 可在设置里切换"硬件加速"（重启生效），或用 --gpu / --no-gpu 临时指定。
 (() => {
-  let gpu = false;
-  try { gpu = !!JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'save.json'), 'utf8')).settings.gpu; } catch (_) {}
+  let gpu = IS_MAC;
+  try { const v = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'save.json'), 'utf8')).settings.gpu; if (typeof v === 'boolean') gpu = v; } catch (_) {}
   if (flag('gpu')) gpu = true;
   if (flag('no-gpu')) gpu = false;
   if (!gpu) app.disableHardwareAcceleration();
-  // 省内存（实测）：软件渲染时把合成器放进主进程，少一个 GPU 进程（约 -5 MB）；
+  // 省内存（Windows 上实测）：软件渲染时把合成器放进主进程，少一个 GPU 进程（约 -5 MB）；
   // 鱼塘不联网，网络服务也放进主进程（约 -7 MB）。开了硬件加速就不合并 GPU，免得显卡驱动出问题时把整个程序带崩。
-  if (!flag('no-merge')) {     // --no-merge：不合并进程（对比内存用）
+  // --no-merge：不合并进程（对比内存用）。截图 / 生成风格稿这些开发工具也不合并：
+  // 合并 GPU 进程后 webContents.capturePage() 会报 UnknownVizError（窗口本身显示正常）
+  if (IS_WIN && !flag('no-merge') && !SHOT_DIR && !GALLERY && !flag('sheet')) {
     if (!gpu) app.commandLine.appendSwitch('in-process-gpu');
     app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
   }
@@ -61,7 +66,12 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function init() {
-  app.setAppUserModelId('com.desktopfishpond.app');
+  if (IS_WIN) app.setAppUserModelId('com.desktopfishpond.app');
+  if (IS_MAC) {
+    // Mac 上是菜单栏小工具：不占 Dock；给一个只有"编辑"的应用菜单，设置页的输入框才能用 ⌘C / ⌘V
+    if (app.dock) app.dock.hide();
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+  }
   store = new Store(app.getPath('userData'));
   if (DEMO) seedDemo();
   game = new Game(store);
@@ -82,6 +92,7 @@ function init() {
   game.on('fishChanged', () => broadcast('state', snapshot()));
 
   game.fillPond();   // 启动时按当前容量整理一下鱼塘
+  if (!DEMO && !GALLERY && !SHOT_DIR) syncAutoLaunch();
   agents = new ClaudeStatus.AgentStatus();
   agents.on('change', (list) => { hookAgents = list; emitSessions(); });
   agents.start();
@@ -201,16 +212,20 @@ function createPond() {
   screen.on('display-metrics-changed', applyTopmost);
   powerMonitor.on('resume', applyTopmost);
   powerMonitor.on('unlock-screen', applyTopmost);
-  setInterval(() => { if (!trayMenuOpen && pondWin && pondWin.isVisible()) applyTopmost(); }, 10000);
+  if (IS_WIN) setInterval(() => { if (!trayMenuOpen && pondWin && pondWin.isVisible()) applyTopmost(); }, 10000);
   pondWin.loadFile(path.join(ROOT, 'src', 'renderer', 'pond.html'), { query: flagValue('fps') ? { fps: flagValue('fps') } : {} });
   pondWin.once('ready-to-show', () => {
     pondWin.showInactive();
-    // 老存档升级到金币玩法：提示一下送的金币
-    if (store.state.welcomeCoins) setTimeout(() => {
-      if (!pondWin || pondWin.isDestroyed()) return;
-      pondWin.webContents.send('notice', { text: `🪙 新玩法：AI 每干活 5 分钟得 1 枚金币，金币用来抽鱼`, sub: `送你 ${store.state.welcomeCoins} 枚金币（3 抽），点状态条上的 🪙 试试`, color: '#f5a524', ms: 9000 });
-      delete store.state.welcomeCoins;
-      store.save();
+    setTimeout(() => {
+      pondReady = true;
+      // 老存档升级到金币玩法：提示一下送的金币
+      if (store.state.welcomeCoins) {
+        queueNotice({ text: '🪙 新玩法：AI 每干活 5 分钟得 1 枚金币，用金币钓鱼', sub: `送你 ${store.state.welcomeCoins} 枚金币（钓 3 竿），点状态条上的 🪙 试试`, color: '#f5a524', ms: 9000 });
+        delete store.state.welcomeCoins;
+        store.save();
+      }
+      if (!SHOT_DIR && !GALLERY) startupChecks();
+      pumpNotices();
     }, 2500);
   });
   pondWin.on('moved', () => {
@@ -246,7 +261,7 @@ function openPanel(tab) {
       spellcheck: false,
     },
   });
-  panelWin.setMenu(null);
+  if (!IS_MAC) panelWin.setMenu(null);
   panelWin.loadFile(path.join(ROOT, 'src', 'renderer', 'panel.html'), { query: { tab: tab || 'dex' } });
   panelWin.once('ready-to-show', () => panelWin.show());
   panelWin.on('closed', () => { panelWin = null; });
@@ -264,11 +279,14 @@ function showPond() {
 // Electron 在 Windows 上对 'floating' 这类级别会把窗口塞到任务栏正下方，
 // 任务栏一旦临时失去置顶（比如别的程序全屏），鱼塘也会跟着掉出置顶层，被 Orca 之类的普通窗口挡住。
 // 用 'screen-saver' 级别不走这段逻辑；再在失焦、显示器变化、解锁时和每 10 秒补一次置顶（不抢焦点）。
+// macOS 上 'screen-saver' 会盖住菜单栏和通知，用 'floating'（普通窗口之上），并且在所有桌面空间里都显示。
 let trayMenuOpen = false;
 function applyTopmost() {
   if (!pondWin || pondWin.isDestroyed()) return;
-  if (store.state.settings.alwaysOnTop) pondWin.setAlwaysOnTop(true, 'screen-saver');
+  const on = !!store.state.settings.alwaysOnTop;
+  if (on) pondWin.setAlwaysOnTop(true, IS_MAC ? 'floating' : 'screen-saver');
   else pondWin.setAlwaysOnTop(false);
+  if (IS_MAC) pondWin.setVisibleOnAllWorkspaces(on, { visibleOnFullScreen: on });
 }
 
 function togglePond() {
@@ -280,7 +298,8 @@ function togglePond() {
 // ─────────────────── 托盘 ───────────────────
 
 function trayImage() {
-  if (fs.existsSync(ICON)) return nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
+  // Mac 菜单栏图标高 22pt，用 18pt（Retina 下自动取 2 倍像素）
+  if (fs.existsSync(ICON)) return nativeImage.createFromPath(ICON).resize(IS_MAC ? { width: 18, height: 18, quality: 'best' } : { width: 16, height: 16 });
   return nativeImage.createEmpty();
 }
 
@@ -299,8 +318,9 @@ function updateTrayMenu() {
     { label: pondWin && pondWin.isVisible() ? '隐藏鱼塘' : '显示鱼塘', click: togglePond },
     { type: 'separator' },
     { label: `🪙 金币 ${coins}`, enabled: false },
-    { label: `🎰 抽一次（${FishData.DRAW_COST} 金币）`, enabled: coins >= FishData.DRAW_COST, click: () => trayDraw(1) },
-    { label: `🎰 十连抽（${FishData.TEN_COST} 金币，必出稀有+）`, enabled: coins >= FishData.TEN_COST, click: () => trayDraw(10) },
+    { label: `🎣 钓一竿（${FishData.DRAW_COST} 金币）`, enabled: coins >= FishData.DRAW_COST, click: () => trayDraw(1) },
+    { label: `🎣 十连竿（${FishData.TEN_COST} 金币，必出稀有+）`, enabled: coins >= FishData.TEN_COST, click: () => trayDraw(10) },
+    { label: `🦐 高级鱼饵钓一竿（${FishData.PREMIUM_COST} 金币，只钓稀有+）`, enabled: coins >= FishData.PREMIUM_COST, click: () => trayDraw(1, 'premium') },
     { type: 'separator' },
     { label: '图鉴', click: () => openPanel('dex') },
     { label: '我的鱼', click: () => openPanel('mine') },
@@ -308,6 +328,7 @@ function updateTrayMenu() {
     { label: '风格', submenu: THEME_LIST.map((t) => ({ label: t.name, type: 'radio', checked: (st.theme || DEFAULT_THEME) === t.id, click: () => applySettings({ theme: t.id }) })) },
     { type: 'separator' },
     { label: '总在最前', type: 'checkbox', checked: st.alwaysOnTop, click: (mi) => applySettings({ alwaysOnTop: mi.checked }) },
+    { label: '开机自启', type: 'checkbox', checked: !!st.autoLaunch, click: (mi) => applySettings({ autoLaunch: mi.checked }) },
     { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit(); } },
   ]);
@@ -317,10 +338,60 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
 }
 
-/** 从托盘抽：先把鱼塘叫出来，让抽到的鱼有地方溅水花 */
-function trayDraw(n) {
+/** 从托盘钓：先把鱼塘叫出来，让钓到的鱼有地方溅水花 */
+function trayDraw(n, bait) {
   showPond();
-  setTimeout(() => game.draw(n), 250);
+  setTimeout(() => game.draw(n, bait), 250);
+}
+
+// ─────────────────── 开机自启 ───────────────────
+function loginItemOpts() {
+  return app.isPackaged ? {} : { path: process.execPath, args: [app.getAppPath()] };
+}
+/** 以系统里的实际设置为准（用户可能在任务管理器的"启动应用"里关掉过） */
+function syncAutoLaunch() {
+  try { store.state.settings.autoLaunch = !!app.getLoginItemSettings(loginItemOpts()).openAtLogin; } catch (_) {}
+}
+
+// ─────────────────── 鱼塘里的提示条 ───────────────────
+// 启动时可能有好几条要说（见面礼 / 没检测到 AI / 建议装钩子 / 要不要开机自启），排队一条条显示
+const noticeQueue = [];
+let noticeBusy = false;
+function queueNotice(n) { noticeQueue.push(n); pumpNotices(); }
+function pumpNotices() {
+  if (noticeBusy || !noticeQueue.length || !pondWin || pondWin.isDestroyed() || !pondReady) return;
+  const n = noticeQueue.shift();
+  noticeBusy = true;
+  pondWin.webContents.send('notice', n);
+  setTimeout(() => { noticeBusy = false; pumpNotices(); }, (n.ms || 6000) + 600);
+}
+let pondReady = false;
+
+/** 启动后看一眼：没找到任何 AI 的会话记录 → 告诉用户；找到了 Claude 但没装钩子 → 建议装一下 */
+function startupChecks() {
+  const st = store.state.settings;
+  const src = (monitor.status && monitor.status.sources) || {};
+  const found = ['claude', 'codex'].some((id) => src[id] && src[id].enabled && src[id].found) || (st.customDirs || []).some((d) => d && d.trim());
+  if (!found) {
+    queueNotice({ text: '🔍 没检测到 Claude Code 或 Codex', sub: '装好并用过一次后会自动识别；用其他 AI 工具的话，可以在设置里添加监控目录。点这里打开设置', color: '#ff9f43', ms: 12000, action: 'settings' });
+  } else if (src.claude && src.claude.found && !ClaudeStatus.hookStatus().installed && !store.state.hookHintShown) {
+    store.state.hookHintShown = true;
+    queueNotice({ text: '🪝 装上 Claude 状态钩子会更准', sub: '鱼头上能显示每个会话在干什么、需要你时提醒，跑长命令也照样攒金币。点这里一键安装', color: '#3d9cf0', ms: 12000, action: 'installHooks' });
+  }
+  if (app.isPackaged && !store.state.autoLaunchAsked && !st.autoLaunch) {
+    store.state.autoLaunchAsked = true;
+    queueNotice({ text: '🚀 要开机自动打开鱼塘吗？', sub: '点这里开启；以后在右键菜单、托盘菜单或设置里随时可以改', color: '#4fc8c0', ms: 12000, action: 'autoLaunchOn' });
+  }
+  store.save();
+}
+
+function noticeAction(action) {
+  if (action === 'settings') openPanel('settings');
+  else if (action === 'autoLaunchOn') { applySettings({ autoLaunch: true }); queueNotice({ text: '✅ 已开启开机自启', ms: 3000, color: '#3cc98a' }); }
+  else if (action === 'installHooks') {
+    try { ClaudeStatus.installHooks(path.join(ROOT, 'src', 'hooks', 'fishpond-hook.js')); broadcast('state', snapshot()); queueNotice({ text: '✅ Claude 状态钩子装好了', sub: '新开的 Claude 会话就会生效', ms: 5000, color: '#3cc98a' }); }
+    catch (e) { queueNotice({ text: '钩子没装上', sub: e.message, ms: 9000, color: '#ff8a8a', action: 'settings' }); }
+  }
 }
 
 function fmtDuration(sec) {
@@ -338,7 +409,7 @@ function updateTray(p) {
 
 // ─────────────────── 通知 ───────────────────
 
-/** 抽到高稀有度的鱼时，如果鱼塘藏起来了（比如从托盘菜单抽的），弹个系统通知 */
+/** 钓到高稀有度的鱼时，如果鱼塘藏起来了（比如从托盘菜单钓的），弹个系统通知 */
 function notifyDraw(ev) {
   const min = store.state.settings.notifyMinTier;
   if (!min || min === 'none' || (pondWin && pondWin.isVisible())) return;
@@ -347,7 +418,7 @@ function notifyDraw(ev) {
   const sp = FishData.SPECIES_MAP[best.fish.speciesId];
   const tier = FishData.TIER_MAP[best.tier];
   const n = new Notification({
-    title: `🎰 抽到【${tier.name}】${best.fish.shiny ? '✨闪光 ' : ''}${sp.name}！`,
+    title: `🎣 钓到【${tier.name}】${best.fish.shiny ? '✨闪光 ' : ''}${sp.name}！`,
     body: `${best.fish.size} cm${best.isNew ? ' · 图鉴新收录' : ''}${best.pending ? ' · 鱼塘满了，放进待选等你挑' : ''}\n${sp.desc}`,
     icon: ICON,
     silent: false,
@@ -399,9 +470,7 @@ function applySettings(patch) {
   }
   if ('autoLaunch' in patch) {
     try {
-      app.setLoginItemSettings(app.isPackaged
-        ? { openAtLogin: !!st.autoLaunch }
-        : { openAtLogin: !!st.autoLaunch, path: process.execPath, args: [app.getAppPath()] });
+      app.setLoginItemSettings({ openAtLogin: !!st.autoLaunch, ...loginItemOpts() });
     } catch (e) { console.warn('[autoLaunch]', e.message); }
   }
   if ('pondCapacity' in patch) game.fillPond();
@@ -420,7 +489,8 @@ ipcMain.handle('fish:release', (_e, uid) => game.sell(uid));
 ipcMain.handle('fish:sell', (_e, uid) => game.sell(uid));
 ipcMain.handle('fish:swapIn', (_e, uid, targetUid) => game.swapIn(uid, targetUid));
 ipcMain.handle('fish:sellBelow', (_e, tier) => game.sellBelow(tier));
-ipcMain.handle('fish:draw', (_e, n) => game.draw(n));
+ipcMain.handle('fish:draw', (_e, n, bait) => game.draw(n, bait));
+ipcMain.on('notice:action', (_e, action) => noticeAction(action));
 ipcMain.handle('dev:catch', (_e, tier) => (DEV || DEMO) ? game.catchFish('debug', tier || null) : null);
 ipcMain.on('panel:open', (_e, tab) => openPanel(tab));
 ipcMain.on('pond:hide', () => { if (pondWin) pondWin.hide(); updateTrayMenu(); });

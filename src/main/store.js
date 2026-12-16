@@ -17,7 +17,7 @@ const DEFAULT_SETTINGS = {
   pondCapacity: 15,         // 鱼塘里同时游动的鱼数量上限；满了以后的规则见 game.js（自动卖 / 待选）
   opacity: 1,
   fps: 20,                  // 动画帧率：15 省电 / 20 标准 / 30 流畅
-  gpu: false,               // 硬件加速（重启生效）；透明窗口下软件渲染通常更省电
+  gpu: process.platform === 'darwin',   // 硬件加速（重启生效）：Windows 透明窗口下软件渲染更省电，Mac 开着更省
   autoLaunch: false,
   notifyMinTier: 'epic',    // 达到该稀有度时弹系统通知；'none' 关闭
   sources: { claude: true, codex: true },

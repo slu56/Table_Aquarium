@@ -41,7 +41,24 @@ function findNode() {
     const p = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
     if (p && fs.existsSync(p)) return p;
   } catch (_) {}
-  return null;
+  if (process.platform === 'win32') return null;
+  // macOS 上从访达 / 启动台打开的程序拿不到终端里的 PATH（Homebrew、nvm 装的 node 都找不到）：
+  // 先问一下登录 shell，再挨个看常见的安装位置
+  try {
+    const sh = process.env.SHELL || '/bin/zsh';
+    const out = execFileSync(sh, ['-ilc', 'command -v node'], { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = out.split(/\r?\n/).map((s) => s.trim()).filter((s) => s.startsWith('/')).pop();
+    if (p && fs.existsSync(p)) return p;
+  } catch (_) {}
+  const home = os.homedir();
+  const cands = ['/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node', path.join(home, '.volta', 'bin', 'node'), path.join(home, '.local', 'bin', 'node')];
+  try {
+    const dir = path.join(home, '.nvm', 'versions', 'node');
+    const ver = (v) => v.replace(/^v/, '').split('.').map(Number);
+    const list = fs.readdirSync(dir).sort((a, b) => { const x = ver(a), y = ver(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; });
+    for (const v of list) cands.push(path.join(dir, v, 'bin', 'node'));
+  } catch (_) {}
+  return cands.find((c) => fs.existsSync(c)) || null;
 }
 
 const isOurs = (h) => h && ((h.command || '').includes(MARK) || (Array.isArray(h.args) && h.args.some((a) => String(a).includes(MARK))));

@@ -34,11 +34,15 @@
   const SHINY_RATE = 1 / 80;
   // 保底：连续 N 抽没有出史诗及以上，第 N 抽必出史诗及以上
   const PITY_EPIC = 40;
-  // 金币经济：AI 每干活 COIN_SECONDS 秒得 1 枚金币；抽一次 DRAW_COST 枚；十连 TEN_COST 枚且必出稀有及以上
+  // 金币经济：AI 每干活 COIN_SECONDS 秒得 1 枚金币；用金币钓鱼：
+  //   普通鱼饵：钓一竿 DRAW_COST 枚；十连竿 TEN_COST 枚且必出稀有及以上
+  //   高级鱼饵：钓一竿 PREMIUM_COST 枚，只会钓到稀有及以上，史诗以上的概率高得多
   const COIN_SECONDS = 300;
   const DRAW_COST = 3;
   const TEN_COST = 30;
   const TEN_MIN_TIER = 'rare';
+  const PREMIUM_COST = 10;
+  const PREMIUM_PROBS = { rare: 0.70, epic: 0.22, legendary: 0.065, mythic: 0.015 };
   const SHINY_SELL = 3;
 
   const S = (id, name, tier, weight, size, desc, look, swim) =>
@@ -298,16 +302,18 @@
    * @param {() => number} rng 返回 [0,1) 的随机数
    * @param {{ sinceEpic?: number }} pity 保底计数
    * @param {string} [minTier] 至少这个稀有度（十连保底用）
+   * @param {Object<string, number>} [probs] 换一套档位概率（高级鱼饵用），没写的档位概率为 0
    */
-  function rollFish(rng, pity, minTier) {
+  function rollFish(rng, pity, minTier, probs) {
     rng = rng || Math.random;
     const forceEpic = pity && pity.sinceEpic >= PITY_EPIC - 1;
     const floor = Math.max(forceEpic ? tierRank('epic') : 0, minTier ? tierRank(minTier) : 0);
-    const pool = TIERS.filter((t) => tierRank(t.id) >= floor);
-    const total = pool.reduce((a, t) => a + t.prob, 0);
+    const p = (t) => (probs ? probs[t.id] || 0 : t.prob);
+    const pool = TIERS.filter((t) => tierRank(t.id) >= floor && p(t) > 0);
+    const total = pool.reduce((a, t) => a + p(t), 0);
     let r = rng() * total;
     let tier = pool[pool.length - 1];
-    for (const t of pool) { if ((r -= t.prob) < 0) { tier = t; break; } }
+    for (const t of pool) { if ((r -= p(t)) < 0) { tier = t; break; } }
 
     const list = SPECIES.filter((s) => s.tier === tier.id);
     const wsum = list.reduce((a, s) => a + s.weight, 0);
@@ -358,7 +364,7 @@
 
   return {
     TIERS, TIER_MAP, SPECIES, SPECIES_MAP, SHINY_RATE, SHINY_SELL, PITY_EPIC,
-    COIN_SECONDS, DRAW_COST, TEN_COST, TEN_MIN_TIER,
+    COIN_SECONDS, DRAW_COST, TEN_COST, TEN_MIN_TIER, PREMIUM_COST, PREMIUM_PROBS,
     rollFish, tierRank, sizeGrade, weightOf, formatWeight, reelClicks, coinValue,
   };
 });

@@ -674,11 +674,17 @@
     const act = Object.entries(m.sources || {}).filter(([, s]) => s.enabled && s.active > 0);
     const names = act.map(([id, s]) => id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : s.name);
     const x = prog.multiplier > 1 ? ' ×' + prog.multiplier : '';
-    $('statusText').textContent = m.active ? (compact ? `干活中${x}` : `${names.join('+')} 干活中${x}`) : (compact ? '休息中' : 'AI 休息中');
+    // 一个 AI 工具都没找到（没装 Claude Code / Codex，或者还没用过）：直接说清楚，别让人以为只是在休息
+    const srcs = Object.entries(m.sources || {});
+    const noneFound = srcs.length > 0 && !srcs.some(([, s]) => s.enabled && s.found);
+    pill.classList.toggle('nosrc', noneFound && !m.active);
+    $('statusText').textContent = m.active ? (compact ? `干活中${x}` : `${names.join('+')} 干活中${x}`)
+      : noneFound ? (compact ? '没找到 AI' : '没检测到 AI') : (compact ? '休息中' : 'AI 休息中');
     const projects = act.flatMap(([, s]) => (s.list || []).map((it) => it.label)).filter(Boolean);
     pill.title = m.active
-      ? `AI 正在干活，你可以安心摸鱼～\n${[...new Set(projects)].map((p) => '· ' + p).join('\n')}\n共 ${m.sessions} 个会话${x ? `，多开加速${x}` : ''}，钓鱼进度在走`
-      : '没有检测到 Claude / Codex 在干活，钓鱼进度暂停';
+      ? `AI 正在干活，你可以安心摸鱼～\n${[...new Set(projects)].map((p) => '· ' + p).join('\n')}\n共 ${m.sessions} 个会话${x ? `，多开加速${x}` : ''}，金币进度在走`
+      : noneFound ? '没找到 Claude Code 或 Codex 的会话记录（~/.claude/projects、~/.codex/sessions）。\n装好并用过一次后会自动识别；其他 AI 工具可以在设置里添加监控目录。'
+      : '没有检测到 Claude / Codex 在干活，金币进度暂停';
   }
 
   function renderEta() {
@@ -736,7 +742,8 @@
       ev.sold ? (ev.soldWhy === 'auto' ? `按设置自动卖掉，+${ev.sold} 🪙` : `比塘里的鱼都普通，卖了 ${ev.sold} 🪙`) : '',
       ev.pending ? '鱼塘满了，先放进待选，点左下角 📥 挑一挑' : '',
     ].filter(Boolean).join(' · ');
-    b.innerHTML = `🎰 <span class="tier">【${tier.name}】</span>${sp.name} · ${ev.fish.size}cm${tags}${sub ? `<span class="sub">${sub}</span>` : ''}`;
+    b.innerHTML = `🎣 <span class="tier">【${tier.name}】</span>${sp.name} · ${ev.fish.size}cm${tags}${sub ? `<span class="sub">${sub}</span>` : ''}`;
+    bannerAction = null; b.classList.remove('click');
     b.classList.add('show');
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(() => b.classList.remove('show'), FD.tierRank(ev.tier) >= 4 ? 7000 : 4500);
@@ -749,17 +756,27 @@
     const inPond = rs.filter((r) => r.fish.inPond).length, pend = rs.filter((r) => r.pending).length, sold = rs.filter((r) => r.sold);
     const coins = sold.reduce((s, r) => s + r.sold, 0) + rs.reduce((s, r) => s + (r.replaced ? r.replaced.coins : 0), 0);
     const sub = [`进塘 ${inPond} 条`, pend ? `待选 ${pend} 条` : '', sold.length ? `卖了 ${sold.length} 条` : '', coins ? `+${coins} 🪙` : ''].filter(Boolean).join(' · ');
-    showNotice(`🎰 ${ev.count} 连：最好的是 <span class="tier">【${tier.name}】</span>${best.fish.shiny ? '✨' : ''}${escHtml(sp.name)}`, sub, tier.color, FD.tierRank(best.tier) >= 3 ? 7000 : 5000, true);
+    showNotice(`🎣 钓了 ${ev.count} 竿：最好的是 <span class="tier">【${tier.name}】</span>${best.fish.shiny ? '✨' : ''}${escHtml(sp.name)}`, sub, tier.color, FD.tierRank(best.tier) >= 3 ? 7000 : 5000, true);
   }
 
-  function showNotice(text, sub, color, ms, html) {
+  let bannerAction = null;
+  /** 横幅提示；带 action 的可以点（比如"点这里打开设置"） */
+  function showNotice(text, sub, color, ms, html, action) {
     const b = $('banner');
     b.style.setProperty('--c', color || '#4fc8c0');
     b.innerHTML = `${html ? text : escHtml(text)}${sub ? `<span class="sub">${escHtml(sub)}</span>` : ''}`;
+    bannerAction = action || null;
+    b.classList.toggle('click', !!action);
     b.classList.add('show');
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => b.classList.remove('show'), ms || 4500);
+    bannerTimer = setTimeout(() => { b.classList.remove('show', 'click'); bannerAction = null; }, ms || 4500);
   }
+  $('banner').addEventListener('click', () => {
+    if (!bannerAction) return;
+    api.noticeAction(bannerAction);
+    bannerAction = null;
+    $('banner').classList.remove('show', 'click');
+  });
 
   // ───── 抽鱼卡片 ─────
   let drawOpen = false, drawBusy = false;
@@ -784,20 +801,21 @@
     $('drawCard').querySelector('[data-dc="1"]').disabled = drawBusy || c < FD.DRAW_COST;
     $('drawCard').querySelector('[data-dc="10"]').disabled = drawBusy || c < FD.TEN_COST;
     $('drawCard').querySelector('[data-dc="-1"]').disabled = drawBusy || n < 2;
-    $('dcMax').textContent = n >= 2 ? `${n} 次 · ${n * FD.DRAW_COST} 🪙` : '至少 2 次';
+    $('drawCard').querySelector('[data-dc="p1"]').disabled = drawBusy || c < FD.PREMIUM_COST;
+    $('dcMax').textContent = n >= 2 ? `${n} 竿 · ${n * FD.DRAW_COST} 🪙` : '至少 2 竿';
     const left = FD.PITY_EPIC - (state.stats.sinceEpic || 0);
     const need = Math.max(0, FD.DRAW_COST - c);
-    $('dcPity').textContent = need ? `再攒 ${need} 🪙 就能抽` : `再抽 ${left} 次必出史诗+`;
+    $('dcPity').textContent = need ? `再攒 ${need} 🪙 就能钓` : `再钓 ${left} 竿必出史诗+`;
   }
-  async function doDraw(n) {
+  async function doDraw(n, bait) {
     if (drawBusy || !state) return;
     if (!drawOpen) openDraw();
     drawBusy = true; updateDrawCard();
-    const r = await api.draw(n);
-    if (!r || !r.ok) showNotice(r ? r.msg : '抽不了', '', '#ff8a8a', 3000);
+    const r = await api.draw(n, bait);
+    if (!r || !r.ok) showNotice(r ? r.msg : '钓不了', '', '#ff8a8a', 3000);
     setTimeout(() => { drawBusy = false; updateDrawCard(); }, 450);   // 防连点
   }
-  /** 卡片里列出这次抽到的鱼，一条条弹出来 */
+  /** 卡片里列出这次钓到的鱼，一条条弹出来 */
   function showDrawResult(ev) {
     const box = $('dcResult');
     const where = (r) => r.fish.inPond ? '进塘' : r.pending ? '待选' : r.sold ? `+${r.sold}🪙` : '鱼篓';
@@ -813,7 +831,7 @@
   $('coins').addEventListener('dblclick', (e) => e.stopPropagation());
   document.querySelectorAll('#drawCard [data-dc]').forEach((b) => b.addEventListener('click', () => {
     const v = b.dataset.dc;
-    if (v === 'close') closeDraw(); else doDraw(Number(v));
+    if (v === 'close') closeDraw(); else if (v === 'p1') doDraw(1, 'premium'); else doDraw(Number(v));
   }));
   $('dcAuto').addEventListener('change', (e) => api.setSettings({ autoSell: e.target.value }));
 
@@ -836,7 +854,8 @@
   function overHud(x, y) {
     const pb = $('pendBtn');
     for (const el of [$('statusPill'), document.querySelector('.tools'), cardFish ? $('catchCard') : null, menuOpen ? $('ctxMenu') : null,
-      pendOpen ? $('pendCard') : null, pb.classList.contains('show') ? pb : null, drawOpen ? $('drawCard') : null]) {
+      pendOpen ? $('pendCard') : null, pb.classList.contains('show') ? pb : null, drawOpen ? $('drawCard') : null,
+      bannerAction ? $('banner') : null]) {
       if (!el) continue;
       const r = el.getBoundingClientRect(), pad = 6;
       if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return true;
@@ -939,20 +958,21 @@
     const pend = pendingList().length;
     const pendItem = pend ? `<button class="cm-item" data-a="pending"><span>📥</span>挑待选的鱼<i>${pend} 条</i></button>` : '';
     const fishItems = a
-      ? `<button class="cm-item" data-a="hook"><span>🎣</span>钓起这条<i>要拉 ${FD.reelClicks(a.sp, a.rec.size)} 下</i></button>
+      ? `<button class="cm-item" data-a="hook"><span>🪝</span>钩上来看看<i>要拉 ${FD.reelClicks(a.sp, a.rec.size)} 下</i></button>
          <button class="cm-item" data-a="basket"><span>🧺</span>收进鱼篓</button>
          <button class="cm-item" data-a="sell"><span>🪙</span>卖掉这条<i>+${FD.coinValue(a.sp, a.rec.size, a.rec.shiny)} 🪙</i></button>`
       : inWater ? `<button class="cm-item" data-a="feed"><span>🍤</span>在这里撒鱼食</button>` : '';
     const coins = (state && state.coins) || 0;
     m.innerHTML = `${head}
-      <div class="cm-seg"><button data-m="feed" class="${mode === 'feed' ? 'on' : ''}">🍤 喂鱼</button><button data-m="fish" class="${mode === 'fish' ? 'on' : ''}">🎣 钓鱼</button></div>
-      <div class="cm-seg cm-draw"><button data-d="1" ${coins < FD.DRAW_COST ? 'disabled' : ''}>🎰 抽一次 <i>${FD.DRAW_COST}🪙</i></button><button data-d="10" ${coins < FD.TEN_COST ? 'disabled' : ''}>十连 <i>${FD.TEN_COST}🪙</i></button><button data-d="open" title="打开抽鱼">⋯</button></div>
+      <div class="cm-seg cm-draw"><button data-d="1" ${coins < FD.DRAW_COST ? 'disabled' : ''} title="普通鱼饵钓一竿（F）">钓一竿<i>${FD.DRAW_COST}🪙</i></button><button data-d="10" ${coins < FD.TEN_COST ? 'disabled' : ''} title="十连竿，必出稀有及以上（T）">十连<i>${FD.TEN_COST}🪙</i></button><button data-d="p1" ${coins < FD.PREMIUM_COST ? 'disabled' : ''} title="高级鱼饵钓一竿：只钓稀有及以上（G）">🦐<i>${FD.PREMIUM_COST}🪙</i></button><button data-d="open" title="打开金币钓鱼">⋯</button></div>
+      <div class="cm-seg"><button data-m="feed" class="${mode === 'feed' ? 'on' : ''}">🍤 喂鱼</button><button data-m="fish" class="${mode === 'fish' ? 'on' : ''}" title="把塘里的鱼钩上来看看">🪝 钩鱼</button></div>
       ${fishItems}${pendItem}
       <div class="cm-sep"></div>
       <button class="cm-item" data-a="dex"><span>📖</span>图鉴 / 我的鱼</button>
       <div class="cm-label">🎨 风格<em id="cmThemeName">${escAttr(theme.name)}</em></div>
       <div class="cm-themes">${TH.THEMES.map((t) => `<button data-t="${t.id}" data-name="${escAttr(t.name)}" class="${t.id === theme.id ? 'on' : ''}" style="--a:${t.swatch[0]};--b:${t.swatch[1]}"></button>`).join('')}</div>
       <div class="cm-sep"></div>
+      <button class="cm-item" data-a="autolaunch"><span>🚀</span>开机自启<i>${state && state.settings.autoLaunch ? '✅ 已开启' : '点一下开启'}</i></button>
       <button class="cm-item" data-a="settings"><span>⚙️</span>设置</button>
       <button class="cm-item" data-a="hide"><span>🙈</span>隐藏鱼塘<i>托盘可唤回</i></button>`;
     m.classList.add('show');
@@ -984,7 +1004,7 @@
     const { x, y, fish } = menuCtx;
     if (el.dataset.m) { if (el.dataset.m !== mode) setMode(el.dataset.m); closeMenu(); return; }
     if (el.dataset.t) { api.setSettings({ theme: el.dataset.t }); closeMenu(); return; }
-    if (el.dataset.d) { closeMenu(); if (el.dataset.d === 'open') openDraw(); else doDraw(Number(el.dataset.d)); return; }
+    if (el.dataset.d) { closeMenu(); const d = el.dataset.d; if (d === 'open') openDraw(); else if (d === 'p1') doDraw(1, 'premium'); else doDraw(Number(d)); return; }
     const act = el.dataset.a;
     if (act === 'sell' && fish && !el.dataset.armed) {      // 卖鱼要再点一次确认
       el.dataset.armed = '1'; el.classList.add('warn');
@@ -1002,6 +1022,11 @@
     else if (act === 'hook' && fish && !rod) { if (mode !== 'fish') setMode('fish'); castAt(fish.fish.x, fish.fish.y, fish); }
     else if (act === 'basket' && fish) { if (fish.session) releaseActor(fish.session); api.setInPond(fish.rec.uid, false); }
     else if (act === 'pending') openPending(0);
+    else if (act === 'autolaunch' && state) {
+      const on = !state.settings.autoLaunch;
+      api.setSettings({ autoLaunch: on });
+      showNotice(on ? '🚀 已开启开机自启' : '已关闭开机自启', on ? '开机后鱼塘会自动出现在桌面上' : '', on ? '#3cc98a' : '#98a6ae', 3000);
+    }
     else if (act === 'dex') api.openPanel('dex');
     else if (act === 'settings') api.openPanel('settings');
     else if (act === 'hide') api.hidePond();
@@ -1021,7 +1046,8 @@
     document.body.classList.toggle('fishing', mode === 'fish');
     const b = $('banner');
     b.style.setProperty('--c', mode === 'fish' ? '#3d9cf0' : '#4fc8c0');
-    b.innerHTML = mode === 'fish' ? '🎣 钓鱼模式<span class="sub">点一条鱼把它钓上来，点水面下钩等鱼咬 · 右键或 Esc 切回喂鱼</span>' : '🍤 喂鱼模式<span class="sub">点水面撒鱼食</span>';
+    b.innerHTML = mode === 'fish' ? '🪝 钩鱼模式<span class="sub">点塘里的一条鱼把它钩上来看看，点水面下钩等鱼咬 · 右键或 Esc 切回喂鱼</span>' : '🍤 喂鱼模式<span class="sub">点水面撒鱼食</span>';
+    bannerAction = null; b.classList.remove('click');
     b.classList.add('show');
     clearTimeout(hintTimer); hintTimer = setTimeout(() => b.classList.remove('show'), 3000);
     overlayDirty = true;
@@ -1430,9 +1456,11 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { if (menuOpen) closeMenu(); else if (drawOpen) closeDraw(); else if (pendOpen) closePending(); else if (cardFish) closeCard('back'); else if (rod && (rod.phase === 'wait' || rod.phase === 'nibble')) retract('收竿'); else if (mode === 'fish') setMode('feed'); return; }
     if (e.ctrlKey || e.altKey || e.metaKey || e.target.tagName === 'SELECT') return;
-    // 快捷键：D 抽一次、T 十连
-    if (e.key === 'd' || e.key === 'D') { doDraw(1); return; }
-    if (e.key === 't' || e.key === 'T') { doDraw(10); return; }
+    // 快捷键：F（或 D）钓一竿、T 十连竿、G 高级鱼饵钓一竿
+    const k = e.key.toLowerCase();
+    if (k === 'f' || k === 'd') { doDraw(1); return; }
+    if (k === 't') { doDraw(10); return; }
+    if (k === 'g') { doDraw(1, 'premium'); return; }
     if (!state || !state.dev) return;
     const tiers = { 1: 'common', 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'legendary', 6: 'mythic' };
     if (e.key === 'c') api.devCatch();
@@ -1471,7 +1499,7 @@
     refreshPending();
   });
   api.onCoin((ev) => { if (state) state.coins = ev.coins; coinGain(ev.gained); updateDrawCard(); });
-  api.onNotice((n) => showNotice(n.text, n.sub, n.color, n.ms));
+  api.onNotice((n) => showNotice(n.text, n.sub, n.color, n.ms, false, n.action));
   api.onDebug('hover', () => {
     const a = actors.find((x) => x.sp.tier === 'legendary') || actors[0];
     if (a) { mouse.x = a.fish.x; mouse.y = a.fish.y; updateTip(); }

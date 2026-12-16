@@ -1,7 +1,7 @@
 {
   "name": "desktop-fish-pond",
   "productName": "桌面鱼塘",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "桌面鱼塘：AI 在干活，你在摸鱼——检测到 Claude / Codex 工作时自动钓鱼，养进桌面小鱼塘。",
   "main": "src/main/main.js",
   "author": "slu56",
@@ -15,7 +15,8 @@
     "sheet": "electron . --sheet",
     "gallery": "electron . --gallery",
     "dist": "electron-builder --win msi",
-    "dist:portable": "electron-builder --win portable"
+    "dist:portable": "electron-builder --win portable",
+    "dist:mac": "electron-builder --mac dmg --universal"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -51,6 +52,29 @@
     },
     "portable": {
       "artifactName": "DesktopFishPond-Portable-${version}-${arch}.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "assets/icon-1024.png",
+      "category": "public.app-category.entertainment",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "DesktopFishPond-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    },
+    "dmg": {
+      "title": "桌面鱼塘 ${version}",
+      "artifactName": "DesktopFishPond-${version}-mac-${arch}.${ext}"
     }
   }
 }

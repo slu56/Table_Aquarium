@@ -1,0 +1,67 @@
+# 发 Release 时自动打 Windows（MSI）和 macOS（DMG）两个安装包，传到同一个 Release 上，保证两个版本一起更新。
+# 也可以在 Actions 页面手动运行：填一个已有的 Release 标签（比如 v0.3.0）就补传安装包，留空就只打包（在运行记录里下载）。
+name: 打包 Windows + macOS 安装包
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '传到哪个 Release（比如 v0.3.0）；留空只打包不上传'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows MSI
+            os: windows-latest
+            args: --win msi
+            files: dist/*.msi
+          - name: macOS DMG
+            os: macos-latest
+            args: --mac dmg --universal
+            files: dist/*.dmg
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 自测
+        run: npm test
+
+      - name: 打包
+        run: npx electron-builder ${{ matrix.args }} --publish never
+
+      - name: 保存安装包（运行记录里可以下载）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+      - name: 传到 Release
+        if: env.TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" ${{ matrix.files }} --clobber --repo "$GITHUB_REPOSITORY"

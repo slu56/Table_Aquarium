@@ -31,7 +31,7 @@ const norm = (p) => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
 /** 工作目录 → 项目目录名；主目录、根目录、临时目录返回 null */
 function dirName(cwd) {
   if (!cwd || typeof cwd !== 'string') return null;
-  const base = path.basename(cwd.replace(/[\\/]+$/, ''));
+  const base = cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop();   // 两种分隔符都认（Mac 上也可能看到 Windows 路径，反之亦然）
   if (!base || /^[a-zA-Z]:$/.test(base)) return null;
   const n = norm(cwd);
   if (n === norm(os.homedir()) || n === norm(os.tmpdir())) return null;

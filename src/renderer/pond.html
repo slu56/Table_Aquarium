@@ -19,7 +19,7 @@
       <span id="eta">--:--</span>
       <span class="sep"></span>
       <span id="count">🐟 0</span>
-      <span id="coins" title="金币：点一下抽鱼（快捷键 D 抽一次 / T 十连）">🪙 0</span>
+      <span id="coins" title="金币：点一下用金币钓鱼（快捷键 F 钓一竿 / T 十连竿 / G 高级鱼饵）">🪙 0</span>
     </div>
     <div class="tools">
       <button data-act="dex" title="图鉴 / 我的鱼">📖</button>
@@ -33,17 +33,18 @@
   <div id="tip"></div>
 
   <div id="drawCard">
-    <div class="dc-head"><b>🎰 抽鱼</b><span id="dcCoins">🪙 0</span><button class="dc-x" data-dc="close" title="关闭（Esc）">✕</button></div>
+    <div class="dc-head"><b>🎣 金币钓鱼</b><span id="dcCoins">🪙 0</span><button class="dc-x" data-dc="close" title="关闭（Esc）">✕</button></div>
     <div class="dc-btns">
-      <button data-dc="1"><b>抽一次</b><small>3 🪙</small></button>
-      <button data-dc="10" class="ten"><b>十连</b><small>30 🪙 · 必出稀有+</small></button>
-      <button data-dc="-1" class="max"><b>全抽了</b><small id="dcMax">0 次</small></button>
+      <button data-dc="1" title="快捷键 F"><b>钓一竿</b><small>3 🪙</small></button>
+      <button data-dc="10" class="ten" title="快捷键 T"><b>十连竿</b><small>30 🪙 · 必出稀有+</small></button>
+      <button data-dc="-1" class="max"><b>全钓了</b><small id="dcMax">0 竿</small></button>
     </div>
+    <button class="dc-premium" data-dc="p1" title="快捷键 G"><span>🦐 <b>高级鱼饵</b> 钓一竿 <i>10 🪙</i></span><small>只钓稀有及以上 · 史诗 22% · 传说 6.5% · 神话 1.5%</small></button>
     <div id="dcResult"></div>
     <div id="dcRates"></div>
     <div class="dc-foot">
       <span id="dcPity"></span>
-      <label>抽到自动卖 <select id="dcAuto"><option value="none">不卖</option><option value="common">普通</option><option value="uncommon">优良及以下</option></select></label>
+      <label>钓到自动卖 <select id="dcAuto"><option value="none">不卖</option><option value="common">普通</option><option value="uncommon">优良及以下</option></select></label>
     </div>
   </div>
 
@@ -70,7 +71,7 @@
   <div id="ctxMenu"></div>
 
   <div id="catchCard">
-    <div class="cc-head">🎣 钓上来啦！</div>
+    <div class="cc-head">🪝 钩上来啦！</div>
     <canvas id="ccCanvas"></canvas>
     <div id="ccTitle"></div>
     <div id="ccMeta"></div>
