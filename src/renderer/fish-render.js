@@ -150,7 +150,7 @@
 
   // ───────────────────────── 鱼实例 ─────────────────────────
   function createFish(rec, len, style) {
-    const sp = FD.SPECIES_MAP[rec.speciesId] || FD.AGENT_SPECIES[rec.speciesId];
+    const sp = FD.SPECIES_MAP[rec.speciesId];
     style = style || DEFAULT_STYLE;
     return {
       uid: rec.uid, rec, sp, style, look: resolveLook(sp, !!rec.shiny, style), shiny: !!rec.shiny, seed: rec.seed || 1,

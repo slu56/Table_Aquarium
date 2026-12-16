@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('pond', {
   uninstallHooks: () => ipcRenderer.invoke('hooks:uninstall'),
   dismissAgent: (id) => ipcRenderer.send('agent:dismiss', id),
   onAgents: on('agents'),
+  contextMenu: (info) => ipcRenderer.send('pond:context', info),
+  onAction: on('pond:action'),
   onProgress: on('progress'),
   onCatch: on('catch'),
   onState: on('state'),

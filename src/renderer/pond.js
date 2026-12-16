@@ -20,6 +20,8 @@
   let layers = {}, pads = [], clipPath = null;
   let actors = [], foods = [], ripples = [], particles = [], bubbles = [];
   let agents = [];
+  let mode = 'feed';          // feed 喂鱼 / fish 钓鱼
+  let rod = null;             // 正在进行的钓鱼动作
   let state = null;
   let prog = { progress: 0, interval: 300, multiplier: 0, ratio: 0, monitor: { active: false, sources: {} } };
   let progAt = performance.now();
@@ -100,12 +102,7 @@
       if (!insidePond(a.fish.x, a.fish.y, 0.1)) Object.assign(a.fish, randomPoint(0.2));
       a.target = randomPoint(0.16);
     }
-    for (const s of sfish.values()) {
-      FR.setStyle(s.fish, theme.fish);
-      FR.setLength(s.fish, agentLen());
-      if (!insidePond(s.fish.x, s.fish.y, 0.1)) Object.assign(s.fish, randomPoint(0.2));
-      s.target = randomPoint(0.2);
-    }
+    for (const ss of sessions.values()) ss.float = null;
     syncSessions();
     applyHud();
   }
@@ -179,24 +176,30 @@
       if (a) { a.rec = f; next.push(a); } else { const n = makeActor(f); if (n) next.push(n); }
     }
     actors = next;
+    if (P) assignFish();
     updateCount();
   }
 
   const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
 
   function updateActor(a, dt, lure) {
-    const sw = a.sp.swim, fish = a.fish;
+    const sw = a.sp.swim, fish = a.fish, ss = a.session;
     let mul = 1;
     let food = null, best = Math.max(P.rx, P.ry) * 0.75;
     for (const f of foods) { const d = Math.hypot(f.x - fish.x, f.y - fish.y); if (d < best) { best = d; food = f; } }
-    if (food && sw.mode !== 'lazy') {
+    if (a.hooking && rod && rod.phase === 'wait') {          // 被鱼钩吸引，游过去咬钩
+      a.target = { x: rod.x, y: rod.y }; mul = 1.4;
+    } else if (ss && ss.state === 'needs_you') {            // 会话需要你：游到状态条下面扭来扭去
+      a.target = { x: P.cx + (ss.h - 0.5) * P.rx * 0.5, y: P.cy - P.ry * 0.5 };
+      if (Math.hypot(a.target.x - fish.x, a.target.y - fish.y) < fish.L * 0.8) { mul = 0.15; fish.angle += Math.sin(time * 10) * dt * 5; fish.phase += dt * 6; } else mul = 1.9;
+    } else if (food && sw.mode !== 'lazy') {
       a.target = food; mul = 1.8;
       if (best < Math.max(4, fish.L * 0.4)) {
         foods.splice(foods.indexOf(food), 1);
         ripples.push({ x: food.x, y: food.y, r: 2, max: 10 * S, t: 0, life: 0.7 });
         a.burst = 0.6; a.retarget = time + 1;
       }
-    } else if (lure && a.gather && sw.mode !== 'lazy') {
+    } else if (lure && lure !== fish && a.gather && !ss && sw.mode !== 'lazy') {
       if (!a.lureOff || time > a.retarget) {
         const ang = Math.random() * TAU, r = (16 + Math.random() * 18) * S;
         a.lureOff = { x: Math.cos(ang) * r, y: Math.sin(ang) * r * 0.8 };
@@ -209,6 +212,7 @@
       a.retarget = time + (sw.mode === 'lazy' ? 15 + Math.random() * 20 : sw.mode === 'glide' ? 5 + Math.random() * 6 : 3 + Math.random() * 6);
       a.lureOff = null;
     }
+    if (ss && (ss.state === 'done' || ss.state === 'waiting')) mul *= 0.5;
     if (a.flee > 0) { a.flee -= dt; mul = Math.max(mul, 2.6); }
     if (sw.mode === 'dart' && Math.random() < dt * 0.25) a.burst = 1;
     a.burst = Math.max(0, a.burst - dt * 1.2);
@@ -241,44 +245,79 @@
     }
   }
 
-  // ───────────────────── 会话鱼：每个正在干活的 AI 会话是一条鱼 ─────────────────────
+  // ───────────────────── 会话：每个干活的 AI 会话"附身"到你鱼塘里的一条鱼上 ─────────────────────
   const AGENT_TEXT = { needs_you: '需要你', done: '做完啦 ✓', waiting: '等你回复', error: '出错了', working: '干活中' };
   const AGENT_COLOR = { needs_you: '#ff5d7a', done: '#3cc98a', waiting: '#5aa9ff', error: '#ff9f43', working: '#9ab3ba' };
   const SRC_NAME = { claude: 'Claude', codex: 'Codex' };
-  let sfish = new Map();   // 会话 id → 会话鱼
+  const FLOAT_SLOTS = [-0.75, -2.4, 0.55, 2.55, -1.57, 1.57];
+  let sessions = new Map();   // 会话 id → { ag, actor | float, state, … }
 
   const hashId = (str) => { let h = 7; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return Math.abs(h) || 1; };
-  const agentLen = () => 32 * S * (theme.fishScale || 1);
-  const agentSpecies = (ag) => FD.AGENT_SPECIES[ag.src === 'claude' ? 'agent_claude' : ag.src === 'codex' ? 'agent_codex' : 'agent_other'];
+  const gradeOf = (a) => FD.tierRank(a.sp.tier) * 10 + (a.rec.shiny ? 5 : 0);
+  /** 会话对应的"身体"：附身的鱼，或者鱼不够时的小浮漂 */
+  const bodyOf = (s) => s.actor ? s.actor.fish : s.float;
+
+  /** 给还没有鱼的会话分配一条：优先挑最稀有、最大的、还没被占用的鱼 */
+  function assignFish() {
+    for (const s of sessions.values()) if (s.actor && !actors.includes(s.actor)) { s.actor.session = null; s.actor = null; }
+    const free = actors.filter((a) => !a.session && !a.hooking).sort((p, q) => gradeOf(q) - gradeOf(p) || q.rec.size - p.rec.size);
+    const usedSlots = new Set([...sessions.values()].filter((s) => s.float).map((s) => s.float.slot));
+    for (const s of sessions.values()) {
+      if (s.actor) continue;
+      const a = free.shift();
+      if (a) {
+        s.actor = a; a.session = s; s.float = null;
+        if (a.depth0 == null) a.depth0 = a.depth;
+        a.depth = 0;
+        ripples.push({ x: a.fish.x, y: a.fish.y, r: 3, max: 22 * S, t: 0, life: 1 });
+        s.bubbleUntil = time + 5;
+      } else if (!s.float) {
+        const slot = FLOAT_SLOTS.findIndex((_, i) => !usedSlots.has(i));
+        usedSlots.add(slot);
+        const p = P.point(FLOAT_SLOTS[Math.max(0, slot)], 0.55);
+        s.float = { slot, x: p.x, y: p.y, L: 14 * S, angle: 0, bx: p.x, by: p.y };
+      }
+    }
+  }
+
+  function releaseActor(s) {
+    if (!s.actor) return;
+    s.actor.session = null;
+    if (s.actor.depth0 != null) { s.actor.depth = s.actor.depth0; s.actor.depth0 = null; }
+    s.actor = null;
+  }
 
   function syncSessions() {
     if (!P) return;
     const show = !state || state.settings.showAgents !== false;
     const list = show ? agents : [];
-    const seen = new Set();
+    const seen = new Set(), changed = [];
     for (const ag of list) {
       seen.add(ag.id);
-      let s = sfish.get(ag.id);
+      let s = sessions.get(ag.id);
       if (!s) {
-        const sp = agentSpecies(ag);
-        const fish = FR.createFish({ uid: ag.id, speciesId: sp.id, size: 36, seed: hashId(ag.id) }, agentLen(), theme.fish);
-        const at = randomPoint(0.3);
-        fish.x = at.x; fish.y = at.y; fish.angle = Math.random() * TAU;
-        s = { ag, sp, fish, speed: 0, target: randomPoint(0.2), retarget: time + 3, state: null, changed: time, grow: 0.2, alpha: 1,
-          leaving: false, bubbleUntil: time + 5, nextBubble: time + 12 + Math.random() * 4, h: hashId(ag.id) % 1000 / 1000 };
-        splash(at.x, at.y, '#ffd8c4', false);
-        sfish.set(ag.id, s);
+        s = { ag, actor: null, float: null, state: null, changed: time, bubbleUntil: time + 5, nextBubble: time + 12 + Math.random() * 4, h: hashId(ag.id) % 1000 / 1000 };
+        sessions.set(ag.id, s);
       }
-      s.leaving = false; s.alpha = Math.max(s.alpha, 0.01);
-      if (s.state !== ag.state) {
-        if (ag.state === 'done' && s.state) celebrate(s.fish);
-        if (ag.state === 'needs_you') for (let k = 0; k < 3; k++) ripples.push({ x: s.fish.x, y: s.fish.y, r: 3, max: 26 * S, t: -k * 0.25, life: 1.1 });
-        s.state = ag.state; s.changed = time; s.bubbleUntil = time + 6;
-      }
+      if (s.state !== ag.state) { changed.push([s, s.state, ag.state]); s.state = ag.state; s.changed = time; s.bubbleUntil = time + 6; }
       if ((ag.action || '') !== (s.ag.action || '')) s.bubbleUntil = Math.max(s.bubbleUntil, time + 4.5);
       s.ag = ag;
     }
-    for (const s of sfish.values()) if (!seen.has(s.ag.id) && !s.leaving) s.leaving = true;
+    for (const [id, s] of sessions) if (!seen.has(id)) { releaseActor(s); sessions.delete(id); }
+    // 同一个项目有好几个会话时，名字后面加编号区分
+    const byName = new Map();
+    for (const ss of sessions.values()) {
+      const n = ss.ag.project || SRC_NAME[ss.ag.src] || 'AI';
+      const k = (byName.get(n) || 0) + 1; byName.set(n, k);
+      ss.label = k > 1 ? `${n} #${k}` : n;
+    }
+    assignFish();
+    for (const [s, prev, cur] of changed) {
+      const b = bodyOf(s);
+      if (!b) continue;
+      if (cur === 'done' && prev) celebrate(b);
+      if (cur === 'needs_you') for (let k = 0; k < 3; k++) ripples.push({ x: b.x, y: b.y, r: 3, max: 26 * S, t: -k * 0.25, life: 1.1 });
+    }
     overlayDirty = true;
     renderStatus();
   }
@@ -290,40 +329,18 @@
       const ang = Math.random() * TAU, v = (30 + Math.random() * 50) * S;
       particles.push({ x: f.x, y: f.y - 6 * S, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 20 * S, life: 0.9 + Math.random() * 0.6, t: 0, size: (1.5 + Math.random() * 1.5) * S, color: cols[i % cols.length], star: i % 3 === 0 });
     }
-    for (const a of actors) if (Math.hypot(a.fish.x - f.x, a.fish.y - f.y) < 70 * S) { a.burst = 1.2; a.target = randomPoint(0.2); }
+    for (const a of actors) if (!a.session && Math.hypot(a.fish.x - f.x, a.fish.y - f.y) < 70 * S) { a.burst = 1.2; a.target = randomPoint(0.2); }
   }
 
-  function updateSession(s, dt) {
-    const fish = s.fish, st = s.state;
-    let mul = 1;
-    if (s.leaving) {                                  // 会话结束：游走并淡出
-      s.alpha -= dt * 0.8; mul = 1.6;
-    } else if (st === 'needs_you') {                  // 需要你：游到状态栏下面，原地扭来扭去
-      s.target = { x: P.cx + (s.h - 0.5) * P.rx * 0.5, y: P.cy - P.ry * 0.5 };
-      const d = Math.hypot(s.target.x - fish.x, s.target.y - fish.y);
-      if (d < fish.L * 0.8) { mul = 0.15; fish.angle += Math.sin(time * 10) * dt * 5; } else mul = 1.9;
-    } else if (time > s.retarget || Math.hypot(s.target.x - fish.x, s.target.y - fish.y) < fish.L * 0.6) {
-      s.target = randomPoint(0.2);
-      s.retarget = time + (st === 'done' ? 8 : 3) + Math.random() * 5;
+  /** 每帧：定时冒气泡、浮漂上下浮动 */
+  function updateSessions() {
+    for (const s of sessions.values()) {
+      if (s.state === 'working' && time > s.nextBubble) { s.bubbleUntil = time + 4; s.nextBubble = time + 10 + Math.random() * 6; }
+      if (s.float) {
+        s.float.y = s.float.by + Math.sin(time * 2 + s.h * 6) * 1.2 * S;
+        s.float.x = s.float.bx + (s.state === 'needs_you' ? Math.sin(time * 22) * 1.6 * S : 0);
+      }
     }
-    if (st === 'done' || st === 'waiting') mul *= 0.45;
-    const want = Math.atan2(s.target.y - fish.y, s.target.x - fish.x);
-    fish.angle += Math.max(-2.4 * dt, Math.min(2.4 * dt, wrap(want - fish.angle)));
-    const look = fish.L * 0.9;
-    if (!insidePond(fish.x + Math.cos(fish.angle) * look, fish.y + Math.sin(fish.angle) * look, 0.1)) {
-      const back = Math.atan2(P.cy - fish.y, P.cx - fish.x);
-      fish.angle += Math.max(-3.4 * dt, Math.min(3.4 * dt, wrap(back - fish.angle)));
-    }
-    const base = fish.L * 0.6;
-    s.speed += (base * mul - s.speed) * Math.min(1, dt * 2.5);
-    fish.x += Math.cos(fish.angle) * s.speed * dt;
-    fish.y += Math.sin(fish.angle) * s.speed * dt;
-    if (!insidePond(fish.x, fish.y, 0.04)) { fish.x += (P.cx - fish.x) * 0.05; fish.y += (P.cy - fish.y) * 0.05; }
-    fish.phase += dt * (3 + (s.speed / fish.L) * 7) + (st === 'needs_you' ? dt * 6 : 0);
-    fish.wag = st === 'needs_you' ? 1.6 : 0.6 + 0.4 * Math.min(1.6, s.speed / base);
-    if (s.grow < 1) s.grow = Math.min(1, s.grow + dt * 1.4);
-    // 干活时每隔一会儿冒一次气泡说明在干什么
-    if (st === 'working' && !s.leaving && time > s.nextBubble) { s.bubbleUntil = time + 4; s.nextBubble = time + 10 + Math.random() * 6; }
   }
 
   function roundRect(g, x, y, w, h, r) {
@@ -335,7 +352,7 @@
   }
 
   function bubbleText(s) {
-    const ag = s.ag, st = s.state, name = ag.project || SRC_NAME[ag.src] || 'AI';
+    const ag = s.ag, st = s.state, name = s.label || ag.project || SRC_NAME[ag.src] || 'AI';
     if (st === 'needs_you') return `${name} 需要你${ag.message ? ' · ' + ag.message : ''}`;
     if (st === 'done') return `${name} 做完啦 ✓`;
     if (st === 'error') return `${name} 出错了`;
@@ -351,20 +368,32 @@
   }
 
   const PRI = { needs_you: 0, error: 1, done: 2, waiting: 3, working: 4 };
-  function drawBubbles(g) {
+  function drawSessionsOverlay(g) {
     const placed = [];
-    const list = [...sfish.values()].sort((a, b) => (PRI[a.state] ?? 5) - (PRI[b.state] ?? 5));
+    const list = [...sessions.values()].filter((s) => bodyOf(s) && !(s.actor && s.actor.hooking)).sort((a, b) => (PRI[a.state] ?? 5) - (PRI[b.state] ?? 5));
+    for (const s of list) if (s.float) drawFloat(g, s);
     for (const s of list) drawSessionBubble(g, s, placed);
+    for (const s of list) drawNameTag(g, s, placed);
+  }
+
+  function drawFloat(g, s) {
+    const f = s.float, r = 6 * S, need = s.state === 'needs_you';
+    if ((need && (time * 2) % 1 < 0.06) || (!need && (time * 0.5 + s.h) % 1 < 0.025)) ripples.push({ x: f.bx, y: f.by, r, max: (need ? 24 : 14) * S, t: 0, life: 1 });
+    g.save();
+    g.beginPath(); g.arc(f.x, f.y, r, 0, TAU); g.clip();
+    g.fillStyle = '#ffffff'; g.fillRect(f.x - r, f.y - r, r * 2, r * 2);
+    g.fillStyle = need ? '#ff3d62' : '#ff6b6b'; g.fillRect(f.x - r, f.y - r, r * 2, r);
+    g.restore();
+    g.lineWidth = 1.5 * S; g.strokeStyle = '#8a3d45'; g.beginPath(); g.arc(f.x, f.y, r, 0, TAU); g.stroke();
+    g.fillStyle = '#ffd166'; g.beginPath(); g.arc(f.x, f.y, r * 0.3, 0, TAU); g.fill();
   }
 
   function drawSessionBubble(g, s, placed) {
-    const st = s.state;
+    const st = s.state, f = bodyOf(s);
     const sticky = st === 'needs_you' || st === 'done' || st === 'error';
-    let a = sticky ? 1 : Math.max(0, Math.min(1, (s.bubbleUntil - time) / 0.4));
-    a *= Math.max(0, Math.min(1, s.alpha));
+    const a = sticky ? 1 : Math.max(0, Math.min(1, (s.bubbleUntil - time) / 0.4));
     s.hitBubble = null;
     if (a <= 0.01) return;
-    const f = s.fish;
     g.save();
     g.globalAlpha = a;
     g.font = `bold ${Math.round(11 * Math.max(0.9, S))}px "Microsoft YaHei UI", sans-serif`;
@@ -374,16 +403,10 @@
     let bx = f.x - bw / 2, by = f.y - f.L * 0.5 - bh - 7 * S;
     if (st === 'needs_you') by -= Math.abs(Math.sin(time * 6)) * 2 * S;
     let below = false;
-    if (by < TOP + 2) { by = f.y + f.L * 0.5 + 7 * S; below = true; }
+    if (by < TOP + 2) { by = f.y + f.L * 0.5 + 18 * S; below = true; }
     bx = Math.max(4, Math.min(W - bw - 4, bx));
-    // 和别的气泡重叠时，上下错开
     const hits = (y) => placed.some((r) => bx < r.x1 + 3 && bx + bw > r.x0 - 3 && y < r.y1 + 3 && y + bh > r.y0 - 3);
-    if (hits(by)) {
-      for (const k of [-1, 1, -2, 2, -3, 3]) {
-        const y = by + k * (bh + 4 * S);
-        if (y >= TOP + 2 && y + bh <= H - 2 && !hits(y)) { by = y; break; }
-      }
-    }
+    if (hits(by)) for (const k of [-1, 1, -2, 2, -3, 3]) { const y = by + k * (bh + 4 * S); if (y >= TOP + 2 && y + bh <= H - 2 && !hits(y)) { by = y; break; } }
     placed.push({ x0: bx, x1: bx + bw, y0: by, y1: by + bh });
     const col = AGENT_COLOR[st] || '#9ab3ba';
     const plain = st === 'working' || st === 'waiting';
@@ -401,6 +424,26 @@
     g.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
     g.restore();
     s.hitBubble = { x0: bx, x1: bx + bw, y0: by, y1: by + bh };
+  }
+
+  /** 一直显示的小名牌：这条鱼在替哪个会话干活 */
+  function drawNameTag(g, s, placed) {
+    const f = bodyOf(s);
+    g.save();
+    g.font = `${Math.round(9.5 * Math.max(0.9, S))}px "Microsoft YaHei UI", sans-serif`;
+    const icon = s.ag.src === 'codex' ? '⚙ ' : '✦ ';
+    const text = icon + fitText(g, s.label || s.ag.project || SRC_NAME[s.ag.src] || 'AI', 90 * S);
+    const tw = g.measureText(text).width, bw = tw + 10 * S, bh = 14 * S;
+    const bx = Math.max(3, Math.min(W - bw - 3, f.x - bw / 2)), by = Math.min(H - bh - 3, f.y + f.L * 0.42 + 4 * S);
+    if (placed.some((r) => bx < r.x1 && bx + bw > r.x0 && by < r.y1 && by + bh > r.y0)) { g.restore(); return; }
+    roundRect(g, bx, by, bw, bh, bh / 2);
+    g.fillStyle = s.state === 'needs_you' ? 'rgba(255,93,122,0.92)' : s.state === 'done' ? 'rgba(60,201,138,0.92)' : 'rgba(255,255,255,0.88)';
+    g.fill();
+    g.fillStyle = s.state === 'needs_you' || s.state === 'done' ? '#ffffff' : (s.ag.src === 'codex' ? '#2f8f86' : '#c8633e');
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+    g.restore();
+    s.hitTag = { x0: bx, x1: bx + bw, y0: by, y1: by + bh };
   }
 
   // ───────────────────── 特效 ─────────────────────
@@ -477,9 +520,10 @@
     if (!P) return;
 
     let lure = null;
-    for (const s of sfish.values()) if (s.state === 'needs_you' && !s.leaving) { lure = s.fish; break; }
-    for (const a of actors) updateActor(a, dt, lure);
-    for (const [id, s] of sfish) { updateSession(s, dt); if (s.leaving && s.alpha <= 0) sfish.delete(id); }
+    for (const ss of sessions.values()) if (ss.state === 'needs_you') { const b = bodyOf(ss); if (b) { lure = b; break; } }
+    for (const a of actors) if (!(a.hooking && rod && rod.phase !== 'wait' && rod.phase !== 'cast')) updateActor(a, dt, lure);
+    updateSessions();
+    updateRod(dt);
 
     ctx.setTransform(RD, 0, 0, RD, 0, 0);
     ctx.imageSmoothingEnabled = !theme.pixel;
@@ -496,22 +540,18 @@
       const off = (2 + (1 - a.depth) * 4) * S * sh.off;
       FR.drawShadow(ctx, a.fish, off, off * 1.2);
     }
+    // 被会话"附身"的鱼：身下一圈淡淡的光
+    for (const a of sorted) {
+      if (!a.session || a.hooking) continue;
+      const f = a.fish, st = a.session.state;
+      ctx.globalAlpha = 0.5 + 0.18 * Math.sin(time * 3 + a.session.h * 6);
+      ctx.fillStyle = st === 'needs_you' ? '#ff8fa3' : st === 'done' ? '#9ff0c4' : '#fff1c4';
+      ctx.beginPath(); ctx.ellipse(f.x, f.y, f.L * 0.75, f.L * 0.52, f.angle, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     for (const a of sorted) {
       const g = a.grow >= 1 ? 1 : 1 - Math.pow(1 - a.grow, 3);
-      FR.drawFish(ctx, a.fish, time, { res: RES, alpha: (1 - a.depth * 0.25) * Math.min(1, a.grow * 1.6), scale: g * (1 - a.depth * 0.08) });
-    }
-    // 会话鱼游在最上层，身下有一圈淡淡的光
-    for (const s of sfish.values()) {
-      const f = s.fish, al = Math.max(0, Math.min(1, s.alpha)) * Math.min(1, s.grow * 1.6);
-      if (al <= 0) continue;
-      ctx.globalAlpha = al * (0.5 + 0.18 * Math.sin(time * 3 + s.h * 6));
-      ctx.fillStyle = s.state === 'needs_you' ? '#ff8fa3' : s.state === 'done' ? '#9ff0c4' : '#fff6d8';
-      ctx.beginPath(); ctx.ellipse(f.x, f.y, f.L * 0.72, f.L * 0.5, f.angle, 0, TAU); ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = sh.color;
-      FR.drawShadow(ctx, f, 5 * S * sh.off, 6 * S * sh.off);
-      const g = s.grow >= 1 ? 1 : 1 - Math.pow(1 - s.grow, 3);
-      FR.drawFish(ctx, f, time, { res: RES, alpha: al, scale: g });
+      FR.drawFish(ctx, a.fish, time, { res: RES, alpha: (1 - a.depth * 0.25) * Math.min(1, a.grow * 1.6) * (a.reelAlpha == null ? 1 : a.reelAlpha), scale: g * (1 - a.depth * 0.08) * (a.reelScale || 1) });
     }
     if (layers.surface) ctx.drawImage(layers.surface, 0, 0, W, H);
     for (const p of pads) {
@@ -524,13 +564,16 @@
     if (theme.over) theme.over(ctx, P, time);
 
     // 浮漂和粒子画在全分辨率的覆盖层上（像素风下文字也清晰）
-    if (sfish.size || particles.length || overlayDirty) {
+    const busy = sessions.size || particles.length || rod || mode === 'fish' || cardFish;
+    if (busy || overlayDirty) {
       octx.setTransform(DPR, 0, 0, DPR, 0, 0);
       octx.clearRect(0, 0, W, H);
-      drawBubbles(octx);
+      drawSessionsOverlay(octx);
+      drawRod(octx);
       drawParticles(octx, dt);
-      overlayDirty = sfish.size > 0 || particles.length > 0;
+      overlayDirty = !!busy;
     }
+    if (cardFish) drawCardFish();
     pulseHud();
     if (now - lastHud > 500) { lastHud = now; renderEta(); updateTip(); }
   }
@@ -616,17 +659,18 @@
     return best;
   }
   function sessionAt(x, y) {
-    for (const s of sfish.values()) {
-      if (s.leaving) continue;
-      const b = s.hitBubble;
-      if (b && x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) return s;
-      if (FR.hitTest(s.fish, x, y, 5 * S)) return s;
+    const inR = (r) => r && x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+    for (const ss of sessions.values()) {
+      if (inR(ss.hitBubble) || inR(ss.hitTag)) return ss;
+      if (ss.actor && !ss.actor.hooking && FR.hitTest(ss.actor.fish, x, y, 5 * S)) return ss;
+      if (ss.float && Math.hypot(ss.float.x - x, ss.float.y - y) < 10 * S) return ss;
     }
     return null;
   }
   // 顶部状态条和工具按钮的范围（留一点余量，方便点到）
   function overHud(x, y) {
-    for (const el of [$('statusPill'), document.querySelector('.tools')]) {
+    for (const el of [$('statusPill'), document.querySelector('.tools'), cardFish ? $('catchCard') : null]) {
+      if (!el) continue;
       const r = el.getBoundingClientRect(), pad = 6;
       if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return true;
     }
@@ -639,17 +683,16 @@
     const tip = $('tip');
     if (mouse.x < 0 || !P) { tip.classList.remove('show'); return; }
     const ss = sessionAt(mouse.x, mouse.y);
-    if (ss) {
+    const fishLine = (a) => { const tier = FD.TIER_MAP[a.sp.tier], grade = FD.sizeGrade(a.sp, a.rec.size); return `<b style="color:${tier.color}">【${tier.name}】</b>${a.rec.shiny ? '✨' : ''}${a.sp.name} · ${a.rec.size}cm${grade ? ' · ' + grade : ''}`; };
+    if (ss && mode !== 'fish') {
       const ag = ss.ag;
       const hint = ag.state === 'working' ? '点一下看它在干什么' : ag.state === 'needs_you' ? '点一下先不提醒' : '点一下收起';
       const what = ag.state === 'needs_you' ? ag.message : ag.action;
-      tip.innerHTML = `<b style="color:${AGENT_COLOR[ag.state]}">${SRC_NAME[ag.src] || 'AI'} · ${escHtml(ag.project)}</b> ${AGENT_TEXT[ag.state]}<span class="m">${what ? escHtml(what) + ' · ' : ''}${ago(ag.since)}开始 · ${hint}</span>`;
+      tip.innerHTML = `<b style="color:${AGENT_COLOR[ag.state]}">${SRC_NAME[ag.src] || 'AI'} · ${escHtml(ag.project)}</b> ${AGENT_TEXT[ag.state]}<span class="m">${what ? escHtml(what) + ' · ' : ''}${ago(ag.since)}开始 · ${hint}</span>${ss.actor ? `<span class="m">由 ${fishLine(ss.actor)} 代班</span>` : ''}`;
     } else {
       const a = fishAt(mouse.x, mouse.y);
       if (!a) { tip.classList.remove('show'); return; }
-      const tier = FD.TIER_MAP[a.sp.tier];
-      const grade = FD.sizeGrade(a.sp, a.rec.size);
-      tip.innerHTML = `<b style="color:${tier.color}">【${tier.name}】</b>${a.rec.shiny ? '✨' : ''}${a.sp.name} · ${a.rec.size}cm${grade ? ' · ' + grade : ''}`;
+      tip.innerHTML = fishLine(a) + (mode === 'fish' ? '<span class="m">🎣 点一下把它钓上来</span>' : '');
     }
     const r = tip.getBoundingClientRect();
     let x = mouse.x + 12, y = mouse.y + 14;
@@ -676,10 +719,17 @@
   document.addEventListener('mouseleave', () => { mouse.x = -1; document.body.classList.remove('hover'); $('tip').classList.remove('show'); });
 
   overlay.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
     const x = e.clientX, y = e.clientY;
+    if (mode === 'fish') {                       // 钓鱼模式：点鱼把它钓上来；点水面下钩，附近的鱼会来咬
+      if (!insidePond(x, y, 0.01) || rod) return;
+      castAt(x, y, fishAt(x, y));
+      return;
+    }
     const ss = sessionAt(x, y);
     if (ss) {
-      ripples.push({ x: ss.fish.x, y: ss.fish.y, r: 3, max: 20 * S, t: 0, life: 0.8 });
+      const b = bodyOf(ss);
+      ripples.push({ x: b.x, y: b.y, r: 3, max: 20 * S, t: 0, life: 0.8 });
       if (ss.state === 'working') { ss.bubbleUntil = time + 5; overlayDirty = true; }
       else api.dismissAgent(ss.ag.id);
       return;
@@ -694,8 +744,173 @@
       ripples.push({ x, y, r: 2, max: 14 * S, t: 0, life: 0.8 });
       return;
     }
+    dropFood(x, y);
+  });
+
+  function dropFood(x, y) {
+    if (!insidePond(x, y, 0.01)) return;
     if (foods.length < 10) foods.push({ x, y, t: 0, life: 14 });
     ripples.push({ x, y, r: 2, max: 18 * S, t: 0, life: 1 });
+  }
+
+  // ───────────────────── 右键菜单 & 钓鱼模式 ─────────────────────
+  window.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const a = fishAt(e.clientX, e.clientY);
+    api.contextMenu({
+      x: e.clientX, y: e.clientY, mode, inPond: insidePond(e.clientX, e.clientY, 0.01),
+      fish: a ? `【${FD.TIER_MAP[a.sp.tier].name}】${a.sp.name}` : null, uid: a ? a.rec.uid : null,
+    });
+  });
+
+  let hintTimer = null;
+  function setMode(m) {
+    mode = m === 'fish' ? 'fish' : 'feed';
+    document.body.classList.toggle('fishing', mode === 'fish');
+    const b = $('banner');
+    b.style.setProperty('--c', mode === 'fish' ? '#3d9cf0' : '#4fc8c0');
+    b.innerHTML = mode === 'fish' ? '🎣 钓鱼模式<span class="sub">点一条鱼把它钓上来，点水面下钩等鱼咬 · 右键或 Esc 切回喂鱼</span>' : '🍤 喂鱼模式<span class="sub">点水面撒鱼食</span>';
+    b.classList.add('show');
+    clearTimeout(hintTimer); hintTimer = setTimeout(() => b.classList.remove('show'), 3000);
+    overlayDirty = true;
+  }
+
+  function nearestFish(x, y, maxD) {
+    let best = null, bd = maxD;
+    for (const a of actors) { if (a.hooking) continue; const d = Math.hypot(a.fish.x - x, a.fish.y - y); if (d < bd) { bd = d; best = a; } }
+    return best;
+  }
+
+  /** 下钩：target 是点中的鱼（直接咬钩），没有的话等附近的鱼游过来 */
+  function castAt(x, y, target) {
+    if (rod) return;
+    rod = { phase: 'cast', t: 0, x, y, sx: Math.max(20, Math.min(W - 20, x + (Math.random() - 0.5) * 60 * S)), sy: 0, target: target || null, direct: !!target };
+    if (target) { target.hooking = rod; target.flee = 0; }
+  }
+
+  function endRod(putBack) {
+    if (!rod) return;
+    const a = rod.target;
+    if (a) {
+      a.hooking = null; a.reelScale = null; a.reelAlpha = null;
+      if (putBack && !actors.includes(a)) {
+        const p = randomPoint(0.25);
+        a.fish.x = p.x; a.fish.y = p.y; a.grow = 0.3; a.burst = 1.2;
+        actors.push(a);
+        splash(p.x, p.y, null, false);
+        assignFish();
+      }
+    }
+    rod = null;
+    overlayDirty = true;
+  }
+
+  function updateRod(dt) {
+    if (!rod) return;
+    rod.t += dt;
+    const a = rod.target;
+    if (rod.phase === 'cast') {
+      if (a) { rod.x = a.fish.x; rod.y = a.fish.y; }
+      if (rod.t >= 0.4) {
+        rod.phase = 'wait'; rod.t = 0;
+        ripples.push({ x: rod.x, y: rod.y, r: 2, max: 16 * S, t: 0, life: 0.9 });
+      }
+    } else if (rod.phase === 'wait') {
+      if (!rod.target && rod.t % 0.5 < dt) { const n = nearestFish(rod.x, rod.y, 120 * S); if (n) { rod.target = n; n.hooking = rod; } }
+      const b = rod.target;
+      if (b && (rod.direct || Math.hypot(b.fish.x - rod.x, b.fish.y - rod.y) < b.fish.L * 0.45)) {
+        rod.phase = 'bite'; rod.t = 0; rod.direct = true;
+        rod.x = b.fish.x; rod.y = b.fish.y;
+        for (let k = 0; k < 2; k++) ripples.push({ x: rod.x, y: rod.y, r: 3, max: 22 * S, t: -k * 0.2, life: 0.9 });
+        for (const o of actors) if (o !== b && Math.hypot(o.fish.x - rod.x, o.fish.y - rod.y) < 60 * S) { o.flee = 1; o.target = randomPoint(0.2); }
+      } else if (rod.t > 7) {
+        if (rod.target) rod.target.hooking = null;
+        rod.target = null; rod.phase = 'reel'; rod.t = 0;          // 没鱼咬钩，收线
+      }
+    } else if (rod.phase === 'bite') {                               // 咬钩挣扎
+      if (a) { a.fish.x = rod.x + Math.sin(rod.t * 38) * 1.6 * S; a.fish.y = rod.y; a.fish.angle += Math.sin(rod.t * 24) * 0.12; a.fish.phase += dt * 22; a.fish.wag = 1.8; }
+      if (rod.t > 0.9) { rod.phase = 'reel'; rod.t = 0; splash(rod.x, rod.y, null, false); }
+    } else if (rod.phase === 'reel') {                               // 拉出水面
+      const k = Math.min(1, rod.t / 0.7);
+      if (a) {
+        a.fish.y = rod.y - k * 34 * S; a.fish.x = rod.x;
+        a.fish.angle += (-Math.PI / 2 - a.fish.angle) * Math.min(1, dt * 8);
+        a.fish.phase += dt * 16; a.reelScale = 1 + k * 0.5; a.reelAlpha = 1 - Math.max(0, k - 0.75) * 4;
+      }
+      if (rod.t > 0.7) {
+        if (a) { const i = actors.indexOf(a); if (i >= 0) actors.splice(i, 1); showCard(a); rod.phase = 'show'; }
+        else endRod(false);
+      }
+    }
+  }
+
+  function drawRod(g) {
+    // 钓鱼模式下，鼠标悬停的鱼画个圈
+    if (mode === 'fish' && !rod && mouse.x >= 0) {
+      const a = fishAt(mouse.x, mouse.y);
+      if (a) {
+        g.save(); g.strokeStyle = 'rgba(61,156,240,0.9)'; g.lineWidth = 2 * S; g.setLineDash([4 * S, 3 * S]); g.lineDashOffset = -time * 20;
+        g.beginPath(); g.ellipse(a.fish.x, a.fish.y, a.fish.L * 0.75, a.fish.L * 0.55, a.fish.angle, 0, TAU); g.stroke(); g.restore();
+      }
+    }
+    if (!rod || rod.phase === 'show') return;
+    let fx = rod.x, fy = rod.y;
+    if (rod.phase === 'cast') { const k = Math.min(1, rod.t / 0.4); fx = rod.sx + (rod.x - rod.sx) * k; fy = rod.sy + (rod.y - rod.sy) * k - Math.sin(k * Math.PI) * 30 * S; }
+    if (rod.phase === 'reel') { const k = Math.min(1, rod.t / 0.7); fy = rod.y - k * (rod.target ? 34 : 60) * S; }
+    // 鱼线
+    g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.1 * S;
+    g.beginPath(); g.moveTo(rod.sx, 0); g.quadraticCurveTo((rod.sx + fx) / 2, Math.min(fy, 0) + (fy - 0) * 0.55 + 10 * S, fx, fy); g.stroke();
+    // 浮漂
+    const r = 5.5 * S * (rod.phase === 'bite' ? 0.75 + 0.25 * Math.abs(Math.sin(rod.t * 30)) : 1);
+    g.save(); g.beginPath(); g.arc(fx, fy, r, 0, TAU); g.clip();
+    g.fillStyle = '#ffffff'; g.fillRect(fx - r, fy - r, r * 2, r * 2);
+    g.fillStyle = '#ff5d5d'; g.fillRect(fx - r, fy - r, r * 2, r);
+    g.restore();
+    g.lineWidth = 1.4 * S; g.strokeStyle = '#8a3d45'; g.beginPath(); g.arc(fx, fy, r, 0, TAU); g.stroke();
+    if (rod.phase === 'wait' && (time * 1.5) % 1 < 0.05) ripples.push({ x: rod.x, y: rod.y, r: 2, max: 12 * S, t: 0, life: 1 });
+  }
+
+  // ───── 钓上来的鱼：展示卡片 ─────
+  let cardFish = null, cardTimer = null, cardCtx = null;
+  function showCard(a) {
+    cardFish = a;
+    const card = $('catchCard'), tier = FD.TIER_MAP[a.sp.tier];
+    const grade = FD.sizeGrade(a.sp, a.rec.size);
+    card.style.setProperty('--c', tier.color);
+    $('ccTitle').innerHTML = `<span style="color:${tier.color}">【${tier.name}】</span>${a.rec.shiny ? '✨' : ''}${escHtml(a.sp.name)}`;
+    $('ccMeta').textContent = `${a.rec.size} cm${grade ? ' · ' + grade : ''}${a.session ? ` · 正在替 ${a.session.ag.project} 干活` : ''}`;
+    $('ccDesc').textContent = a.sp.desc;
+    card.classList.add('show');
+    const c = $('ccCanvas');
+    c.width = Math.round(c.clientWidth * DPR); c.height = Math.round(c.clientHeight * DPR);
+    cardCtx = c.getContext('2d');
+    a.cardFish = FR.createFish(a.rec, 40, theme.fish);
+    clearTimeout(cardTimer);
+    cardTimer = setTimeout(() => closeCard('back'), 12000);
+  }
+  function drawCardFish() {
+    const c = $('ccCanvas'), w = c.clientWidth, h = c.clientHeight;
+    cardCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    cardCtx.clearRect(0, 0, w, h);
+    FR.drawDisplayFish(cardCtx, cardFish.cardFish, time, { x: 0, y: 0, w, h }, { res: DPR * 1.2 });
+  }
+  function closeCard(action) {
+    if (!cardFish) return;
+    const a = cardFish;
+    clearTimeout(cardTimer);
+    $('catchCard').classList.remove('show');
+    cardFish = null;
+    if (action === 'basket') { if (a.session) releaseActor(a.session); api.setInPond(a.rec.uid, false); endRod(false); }
+    else if (action === 'release') { if (a.session) releaseActor(a.session); api.release(a.rec.uid); endRod(false); }
+    else endRod(true);
+    assignFish();
+  }
+  document.querySelectorAll('#catchCard [data-cc]').forEach((b) => b.addEventListener('click', () => closeCard(b.dataset.cc)));
+
+  api.onAction((act) => {
+    if (act.type === 'mode') setMode(act.mode);
+    else if (act.type === 'feed') dropFood(act.x, act.y);
+    else if (act.type === 'hook') { const a = actors.find((x) => x.rec.uid === act.uid); if (a && !rod) { if (mode !== 'fish') setMode('fish'); castAt(a.fish.x, a.fish.y, a); } }
   });
 
   document.querySelectorAll('.tools button').forEach((btn) => btn.addEventListener('click', () => {
@@ -708,6 +923,7 @@
   $('statusPill').addEventListener('dblclick', () => api.openPanel('stats'));
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (cardFish) closeCard('back'); else if (mode === 'fish') setMode('feed'); return; }
     if (!state || !state.dev) return;
     const tiers = { 1: 'common', 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'legendary', 6: 'mythic' };
     if (e.key === 'c') api.devCatch();
@@ -740,6 +956,7 @@
     if (a) { mouse.x = a.fish.x; mouse.y = a.fish.y; updateTip(); }
   });
   api.onDebug('agents', (list) => { agents = list; syncSessions(); });
+  api.onDebug('fishing', () => { setMode('fish'); const a = actors.filter((x) => !x.session).sort((p, q) => gradeOf(q) - gradeOf(p))[0]; if (a) castAt(a.fish.x, a.fish.y, a); });
   // 预热：让鱼先游一会儿再截图
   let readyResolve; window.__ready = new Promise((r) => { readyResolve = r; });
   window.__warmup = (sec) => { for (let i = 0; i < sec * 30; i++) { time += 1 / 30; for (const a of actors) updateActor(a, 1 / 30, null); } };

@@ -28,20 +28,21 @@ npm run sheet        # 生成全部鱼种一览图 → docs/species-sheet.png
 | 保底 | 连续 50 条没出史诗及以上，下一条必出 |
 | 体长 | 每条鱼体长随机，偏向小号；前 10% 是"巨物" |
 | 鱼塘 / 鱼篓 | 鱼塘最多养 15 条（可调 3~30）。满了以后钓到**更高级**的鱼，会自动把塘里最普通的那条换进鱼篓；不比塘里的鱼高级就直接进鱼篓。可在"我的鱼"里手动调换、放生 |
-| 互动 | 点水面撒鱼食、点鱼会吓跑它（河豚会鼓起来）、悬停看鱼的名字 |
+| 互动 | 右键切换 **喂鱼模式**（点水面撒鱼食，点鱼会吓跑它，河豚会鼓起来）和 **钓鱼模式**（点一条鱼把它钓上来，或点水面下钩等附近的鱼来咬）；钓上来后可以放回去 / 放进鱼篓 / 放生。右键菜单里也能直接"钓起这条"、换风格 |
+| 会话鱼 | 每个正在干活的 AI 会话会"附身"到你鱼塘里的一条鱼上（优先挑最稀有的），鱼下面挂着项目名牌，头上间歇冒气泡说明在干什么 |
 
 按默认设置，每天 AI 工作 6 小时大约 1 天出一条传说、7 天出一条神话。
 
 ## Claude 状态提醒
 
-在 **设置 → Claude 状态提醒** 里点"一键安装"，会往 `~/.claude/settings.json` 追加 8 个 **async** 钩子：
+在 **设置 → Claude 状态提醒** 里点"一键安装"，会往 `~/.claude/settings.json` 追加 9 个 **async** 钩子：
 
-- `UserPromptSubmit` / `PostToolUse` → 干活中
-- `PermissionRequest` / `Elicitation` → **需要你**（浮漂像鱼咬钩一样抖动，鱼群围过去，鱼塘被隐藏时会自动弹出）
+- `UserPromptSubmit` / `PreToolUse` / `PostToolUse` → 干活中（气泡里显示"运行：Run tests""编辑 pond.js"这样的动作）
+- `PermissionRequest` / `Elicitation` → **需要你**（代班的鱼游到状态条下面扭来扭去，其他鱼围过去，鱼塘被隐藏时会自动弹出）
 - `Stop` → **做完啦**（撒花，3 分钟内顶部状态条变绿）
 - `StopFailure` → 出错了；`SessionEnd` → 移除
 
-钩子脚本会被复制到 `~/.desktop-fish-pond/fishpond-hook.js`，只把事件类型、会话 id、项目目录名、工具名写进 `~/.desktop-fish-pond/events.jsonl`，**不记录提示词和代码**。
+钩子脚本会被复制到 `~/.desktop-fish-pond/fishpond-hook.js`，只把事件类型、会话 id、项目目录名、工具名和简短的动作摘要（Claude 写的命令说明或命令前两个词、文件名）写进 `~/.desktop-fish-pond/events.jsonl`，**不记录提示词、完整命令和代码**。
 安装前会备份为 `settings.json.fishpond-backup`，不会动已有的其他钩子；"卸载"会把配置恢复原样。新开的 Claude 会话生效。
 
 ## AI 工作检测原理

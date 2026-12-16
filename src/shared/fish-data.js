@@ -274,19 +274,6 @@
       { speed: 1.2, mode: 'dart' }),
   ];
 
-  // 代表"正在干活的 AI 会话"的鱼：不参与抽卡，也不进图鉴
-  const AGENT_SPECIES = Object.fromEntries([
-    S('agent_claude', 'Claude', 'agent', 0, [36, 36], '正在帮你干活的 Claude。',
-      { shape: 'koi', w: 0.14, body: '#e8845c', back: '#c8633e', fin: '#ffc2a3', finA: 0.85, tail: 'veil', tailLen: 0.42, pec: 0.2, pecType: 'veil',
-        pattern: [{ type: 'spots', color: '#fff1e6', n: 6, r: [0.14, 0.22] }] }, { speed: 1.1 }),
-    S('agent_codex', 'Codex', 'agent', 0, [36, 36], '正在帮你干活的 Codex。',
-      { shape: 'koi', w: 0.14, body: '#5b6b8a', back: '#3d4a66', fin: '#9fe3d0', finA: 0.85, tail: 'veil', tailLen: 0.42, pec: 0.2, pecType: 'veil',
-        pattern: [{ type: 'stripe', color: '#9fe3d0', t: 0, width: 0.3, s: [0.15, 0.9] }] }, { speed: 1.1 }),
-    S('agent_other', 'AI', 'agent', 0, [36, 36], '正在帮你干活的 AI。',
-      { shape: 'koi', w: 0.14, body: '#8b7be8', back: '#6a5bc8', fin: '#d8d0ff', finA: 0.85, tail: 'veil', tailLen: 0.42, pec: 0.2, pecType: 'veil',
-        pattern: [{ type: 'spots', color: '#f3f0ff', n: 5, r: [0.14, 0.22] }] }, { speed: 1.1 }),
-  ].map((sp) => [sp.id, sp]));
-
   const TIER_MAP = Object.fromEntries(TIERS.map((t, i) => [t.id, Object.assign({ rank: i }, t)]));
   const SPECIES_MAP = Object.fromEntries(SPECIES.map((s) => [s.id, s]));
 
@@ -336,5 +323,5 @@
     return '';
   }
 
-  return { AGENT_SPECIES, TIERS, TIER_MAP, SPECIES, SPECIES_MAP, SHINY_RATE, PITY_EPIC, rollFish, tierRank, sizeGrade };
+  return { TIERS, TIER_MAP, SPECIES, SPECIES_MAP, SHINY_RATE, PITY_EPIC, rollFish, tierRank, sizeGrade };
 });
