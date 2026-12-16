@@ -3,7 +3,7 @@
 <head><meta charset="UTF-8" /><title>风格总览</title></head>
 <body>
 <script>
-  // 把 10 张风格稿拼成一张总览图（2 列 × 5 行），背景模拟桌面壁纸
+  // 把全部风格稿拼成一张总览图（2 列），背景模拟桌面壁纸
   window.compose = async (shots) => {
     const load = (src) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = src; });
     const imgs = await Promise.all(shots.map((s) => load(s.url)));
@@ -13,7 +13,7 @@
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
     g.fillStyle = '#f6f3ee'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#2f4a52'; g.font = 'bold 26px "Microsoft YaHei UI"'; g.fillText('桌面鱼塘 · 10 种风格稿', PAD, 46);
+    g.fillStyle = '#2f4a52'; g.font = 'bold 26px "Microsoft YaHei UI"'; g.fillText(`桌面鱼塘 · ${shots.length} 种风格稿`, PAD, 46);
     g.fillStyle = '#8a9da3'; g.font = '14px "Microsoft YaHei UI"'; g.fillText('同一批鱼、同一个"做完啦"浮漂，在不同风格下的样子（背景是模拟的桌面壁纸）', PAD + 320, 46);
     shots.forEach((s, i) => {
       const x = PAD + (i % COLS) * (TW + PAD), y = 70 + Math.floor(i / COLS) * (TH + LABEL + PAD);

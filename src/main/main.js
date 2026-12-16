@@ -7,7 +7,8 @@ const { ActivityMonitor } = require('./monitor');
 const { Game } = require('./game');
 const ClaudeStatus = require('./claude-status');
 const FishData = require('../shared/fish-data');
-const THEME_LIST = require('../renderer/themes.js').PondThemes.THEMES.map((t) => ({ id: t.id, name: t.name }));
+const { THEMES: ALL_THEMES, DEFAULT_ID: DEFAULT_THEME } = require('../renderer/themes.js').PondThemes;
+const THEME_LIST = ALL_THEMES.map((t) => ({ id: t.id, name: t.name }));
 
 const argv = process.argv.slice(1);
 const flag = (name) => argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`));
@@ -16,7 +17,7 @@ const DEV = !!flag('dev');
 const DEMO = !!flag('demo');          // 使用独立的临时存档 + 预置一批鱼，方便演示/截图
 const SHOT_DIR = flagValue('shot-dir'); // 自动截图到目录后退出（开发自测用）
 
-const GALLERY = flag('gallery');      // 生成 10 种风格的预览图
+const GALLERY = flag('gallery');      // 生成全部风格的预览图
 if (DEMO) app.setPath('userData', path.join(app.getPath('temp'), 'desktop-fish-pond-demo'));
 if (GALLERY) app.setPath('userData', path.join(app.getPath('temp'), 'desktop-fish-pond-gallery'));
 // 透明悬浮窗在 Windows 上每帧都要从 GPU 回读画面，实测关闭硬件加速（软件渲染）反而更省 CPU。
@@ -85,7 +86,7 @@ function init() {
   if (SHOT_DIR) runScreenshots(SHOT_DIR);
 }
 
-// 开发用：把 10 种鱼塘风格渲染成预览图（npm run gallery）
+// 开发用：把全部鱼塘风格渲染成预览图（npm run gallery）
 async function renderGallery(outDir) {
   outDir = outDir || path.join(ROOT, 'docs', 'style-drafts');
   const previewDir = path.join(ROOT, 'assets', 'theme-previews');
@@ -262,7 +263,7 @@ function updateTrayMenu() {
     { label: '图鉴', click: () => openPanel('dex') },
     { label: '我的鱼', click: () => openPanel('mine') },
     { label: '设置', click: () => openPanel('settings') },
-    { label: '风格', submenu: THEME_LIST.map((t) => ({ label: t.name, type: 'radio', checked: (st.theme || 'cream') === t.id, click: () => applySettings({ theme: t.id }) })) },
+    { label: '风格', submenu: THEME_LIST.map((t) => ({ label: t.name, type: 'radio', checked: (st.theme || DEFAULT_THEME) === t.id, click: () => applySettings({ theme: t.id }) })) },
     { type: 'separator' },
     { label: '总在最前', type: 'checkbox', checked: st.alwaysOnTop, click: (mi) => applySettings({ alwaysOnTop: mi.checked }) },
     { type: 'separator' },
@@ -328,7 +329,7 @@ function applySettings(patch) {
   if ('catchMinutes' in patch) st.catchMinutes = Math.min(120, Math.max(0.5, Number(patch.catchMinutes) || 5));
   if ('pondCapacity' in patch) st.pondCapacity = Math.min(30, Math.max(3, Math.round(Number(patch.pondCapacity) || 15)));
   if ('opacity' in patch) st.opacity = Math.min(1, Math.max(0.3, Number(patch.opacity) || 1));
-  if ('theme' in patch && !THEME_LIST.some((t) => t.id === patch.theme)) st.theme = 'cream';
+  if ('theme' in patch && !THEME_LIST.some((t) => t.id === patch.theme)) st.theme = DEFAULT_THEME;
   if ('fps' in patch) st.fps = [15, 20, 30].includes(Number(patch.fps)) ? Number(patch.fps) : 20;
 
   if (pondWin) {

@@ -1,6 +1,7 @@
 // 存档：JSON 文件，原子写入（先写临时文件再改名），防抖保存
 const fs = require('fs');
 const path = require('path');
+const { DEFAULT_ID, resolveId } = require('../renderer/themes.js').PondThemes;
 
 const SAVE_VERSION = 1;
 
@@ -8,7 +9,7 @@ const DEFAULT_SETTINGS = {
   catchMinutes: 5,          // 每条鱼需要的 AI 工作时长（分钟）
   activeWindowSec: 60,      // 会话文件在多少秒内有写入，算作"正在工作"
   alwaysOnTop: true,
-  theme: 'cream',           // 鱼塘风格，见 src/renderer/themes.js
+  theme: DEFAULT_ID,        // 鱼塘风格，见 src/renderer/themes.js
   pondSize: 'medium',       // small / medium / large
   pondCapacity: 15,         // 鱼塘里同时游动的鱼数量上限；满了以后更高级的新鱼会把最普通的鱼换进鱼篓
   opacity: 1,
@@ -50,6 +51,7 @@ function migrate(raw) {
   s.stats = { ...base.stats, ...(raw.stats || {}) };
   s.settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
   s.settings.sources = { ...DEFAULT_SETTINGS.sources, ...((raw.settings || {}).sources || {}) };
+  s.settings.theme = resolveId(s.settings.theme);   // 已下线的旧风格换成最接近的新风格
   if (!Array.isArray(s.fish)) s.fish = [];
   if (!Array.isArray(s.log)) s.log = [];
   if (!s.dex || typeof s.dex !== 'object') s.dex = {};

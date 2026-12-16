@@ -221,7 +221,7 @@
   // ───────────── 风格 ─────────────
   function renderStyle() {
     const root = $('tab-style');
-    const cur = state.settings.theme || 'cream';
+    const cur = window.PondThemes.resolveId(state.settings.theme);
     root.innerHTML = `<h2>鱼塘风格 <small>点一下立刻切换，桌面上的鱼塘会马上变样</small></h2>
       <div class="style-grid">${window.PondThemes.THEMES.map((t, i) => `
         <div class="style-card ${t.id === cur ? 'on' : ''}" data-id="${t.id}">
@@ -231,7 +231,7 @@
           <p>${esc(t.desc)}</p>
         </div>`).join('')}</div>`;
     root.querySelectorAll('.style-card').forEach((c) => c.onclick = () => {
-      if (c.dataset.id === (state.settings.theme || 'cream')) return;
+      if (c.dataset.id === cur) return;
       api.setSettings({ theme: c.dataset.id });
       toast(`已切换为「${window.PondThemes.getTheme(c.dataset.id).name}」`);
     });
