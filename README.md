@@ -7,15 +7,27 @@
 
 ## 安装
 
-到 [Releases](https://github.com/slu56/Table_Aquarium/releases) 下载 `DesktopFishPond-Setup-<版本>-x64.msi`，双击安装：
+到 [Releases](https://github.com/slu56/Table_Aquarium/releases) 下载对应系统的安装包。每个版本的 Windows 和 macOS 安装包由 GitHub Actions 用同一份代码一起打出来。
+
+**Windows**：`DesktopFishPond-Setup-<版本>-x64.msi`，双击安装
 
 - 安装向导是中文的，可以选"只为您安装"（不需要管理员权限，装在当前用户目录下）或"为此计算机的所有用户安装"（可以改安装文件夹，需要管理员权限）；
 - 会建桌面和开始菜单快捷方式，装完可以直接勾选"启动桌面鱼塘"；
 - 安装包没有代码签名，第一次运行如果出现 SmartScreen 提示，点"更多信息 → 仍要运行"；
 - 卸载：Windows 设置 → 应用 → 桌面鱼塘。存档在 `%APPDATA%\桌面鱼塘\`，卸载不会删掉。
-- Claude 状态浮漂需要的钩子脚本用 Node.js 运行，所以要在设置里"安装 Claude 状态钩子"的话，电脑上得装有 Node.js。
 
-自己打包：`npm run dist`，产物在 `dist/`（便携版 exe：`npm run dist:portable`）。
+**macOS**（Apple 芯片和 Intel 通用，macOS 12 及以上）：`DesktopFishPond-<版本>-mac-universal.dmg`
+
+- 打开 DMG，把「桌面鱼塘」拖进「应用程序」；
+- 安装包没有经过苹果公证，第一次打开会被拦下：在「应用程序」里**右键 → 打开 → 打开**；
+  如果只看到「移到废纸篓」，到「系统设置 → 隐私与安全性」往下找到桌面鱼塘点「仍要打开」，
+  或者在终端里运行 `xattr -dr com.apple.quarantine "/Applications/桌面鱼塘.app"` 再打开；
+- 鱼塘是菜单栏小工具，不占 Dock：顶部菜单栏里的小鱼图标就是它的托盘菜单；
+- 存档在 `~/Library/Application Support/桌面鱼塘/`。
+
+两个系统都一样：Claude 状态浮漂需要的钩子脚本用 Node.js 运行，要在设置里"安装 Claude 状态钩子"的话，电脑上得装有 Node.js。
+
+自己打包：Windows `npm run dist`；macOS（只能在 Mac 上打）`npm run dist:mac`；产物在 `dist/`。
 
 ## 快速开始（开发）
 
