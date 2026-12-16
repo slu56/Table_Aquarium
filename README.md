@@ -5,14 +5,26 @@
 一个常驻桌面的小鱼塘挂件：检测到 **Claude Code / Codex** 正在工作时，每累计一段 AI 工作时长就自动钓上一条鱼，养进你的鱼塘。
 47 种鱼、6 档稀有度、闪光异色、保底，外加用浮漂显示 Claude 的状态：**需要你 / 做完啦 / 干活中**。
 
-## 快速开始
+## 安装
+
+到 [Releases](https://github.com/slu56/Table_Aquarium/releases) 下载 `DesktopFishPond-Setup-<版本>-x64.msi`，双击安装：
+
+- 安装向导是中文的，可以选"只为您安装"（不需要管理员权限，装在当前用户目录下）或"为此计算机的所有用户安装"（可以改安装文件夹，需要管理员权限）；
+- 会建桌面和开始菜单快捷方式，装完可以直接勾选"启动桌面鱼塘"；
+- 安装包没有代码签名，第一次运行如果出现 SmartScreen 提示，点"更多信息 → 仍要运行"；
+- 卸载：Windows 设置 → 应用 → 桌面鱼塘。存档在 `%APPDATA%\桌面鱼塘\`，卸载不会删掉。
+- Claude 状态浮漂需要的钩子脚本用 Node.js 运行，所以要在设置里"安装 Claude 状态钩子"的话，电脑上得装有 Node.js。
+
+自己打包：`npm run dist`，产物在 `dist/`（便携版 exe：`npm run dist:portable`）。
+
+## 快速开始（开发）
 
 ```bash
 npm install
 npm start            # 启动（常驻托盘，点托盘图标显示/隐藏鱼塘）
 npm run dev          # 开发模式：按 c 立即钓一条，1~6 钓指定稀有度，t 切换风格
 npm test             # 概率自测 + Claude 钩子自测（钩子测试只在临时目录里演练，不动真实配置）
-npm run gallery      # 重新生成 10 种风格稿 → docs/style-drafts/
+npm run gallery      # 重新生成全部风格稿 → docs/style-drafts/
 npm run sheet        # 生成全部鱼种一览图 → docs/species-sheet.png
 ```
 
@@ -58,7 +70,9 @@ npm run sheet        # 生成全部鱼种一览图 → docs/species-sheet.png
 
 ## 风格
 
-10 种鱼塘风格可以在 **图鉴窗口 → 风格** 里实时切换（托盘菜单也可以）：
+8 种鱼塘风格，全部是 3D 透视（看得到池沿厚度、外壁和水深），可以在 **图鉴窗口 → 风格** 里实时切换（右键菜单、托盘菜单也可以）。
+
+写实/高级向的 7 种共用一套光照（主光左后上、补光左前上）：池沿按方位角算漫反射和高光，外壁逐层挤出再叠圆柱光照，水底有程序生成的焦散，池沿在水面上投下内阴影。这些都只在切换风格或改窗口大小时画一次，每帧只多 1~2 次整层贴图。旧存档里已下线的风格会自动换成最接近的新风格。
 
 ![风格总览](docs/style-drafts/overview.png)
 
@@ -79,11 +93,11 @@ src/
     fish-data.js      47 种鱼 + 稀有度 + 抽卡算法（主进程和页面共用）
   renderer/
     fish-render.js    程序化画鱼（预渲染贴图，每帧只旋转/摆尾）
-    themes.js         10 种鱼塘风格
+    themes.js         8 种鱼塘风格（3D）
     pond.*            桌面鱼塘窗口
     panel.*           图鉴 / 我的鱼 / 风格 / 统计 / 设置
 scripts/              图标生成、测试、风格稿/鱼种图生成、CPU 测量
-docs/style-drafts/    10 种风格稿
+docs/style-drafts/    风格稿
 ```
 
 ## 性能

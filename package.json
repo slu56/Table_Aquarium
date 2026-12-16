@@ -14,10 +14,12 @@
     "test": "node scripts/test-gacha.js && node scripts/test-game.js && node scripts/test-hooks.js",
     "sheet": "electron . --sheet",
     "gallery": "electron . --gallery",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win msi",
+    "dist:portable": "electron-builder --win portable"
   },
   "devDependencies": {
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.desktopfishpond.app",
@@ -27,9 +29,26 @@
       "assets/**/*",
       "package.json"
     ],
+    "directories": {
+      "output": "dist"
+    },
+    "afterAllArtifactBuild": "scripts/after-build.js",
     "win": {
-      "target": "portable",
+      "target": "msi",
       "icon": "assets/icon.png"
+    },
+    "msi": {
+      "artifactName": "DesktopFishPond-Setup-${version}-${arch}.msi",
+      "oneClick": false,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "桌面鱼塘",
+      "additionalLightArgs": ["-cultures:zh-CN"]
+    },
+    "portable": {
+      "artifactName": "DesktopFishPond-Portable-${version}-${arch}.exe"
     }
   }
 }
