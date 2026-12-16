@@ -1,0 +1,87 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: transparent;
+  font-family: var(--hud-font, "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif);
+  font-size: 12px; color: var(--pill-text, #3d5a63);
+  user-select: none;
+}
+#scene, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+#topbar {
+  position: absolute; top: 2px; left: 0; right: 0; height: 26px;
+  display: flex; justify-content: center; align-items: center; gap: 5px;
+  pointer-events: none;
+}
+.pill {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 11px;
+  border-radius: var(--hud-radius, 12px);
+  background: var(--pill-bg, rgba(255, 255, 255, 0.92));
+  border: 2px solid var(--pill-border, #cdeff2);
+  box-shadow: 0 2px 6px rgba(60, 120, 130, 0.18);
+  white-space: nowrap;
+  cursor: move;
+  transition: background 0.3s, border-color 0.3s;
+}
+.drag { -webkit-app-region: drag; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #c3cfd3; }
+/* 注意：透明悬浮窗里不要用无限循环的 CSS 动画——它会让整个窗口按屏幕刷新率重绘，非常耗电。脉冲效果由 pond.js 按帧率驱动。 */
+.dot.on { background: #4cd38a; }
+.sep { width: 1px; height: 11px; background: var(--pill-border, #d5e6e9); }
+.bar { width: 52px; height: 7px; border-radius: 4px; background: var(--bar-bg, #e3f3f5); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6fdccf, #ffcf6e); border-radius: 4px; }
+#eta { font-variant-numeric: tabular-nums; min-width: 30px; font-weight: bold; color: var(--pill-strong, #4a8a93); }
+#statusText { font-weight: bold; }
+
+/* Claude 状态：需要你 / 做完了 */
+.pill.need { background: var(--need-bg, #fff0f2); border-color: #ff9aac; }
+.pill.need #statusText { color: #e8456a; }
+.pill.need .dot { background: #ff5d7a; }
+.pill.done { background: var(--done-bg, #effcf4); border-color: #8fe0b3; }
+.pill.done #statusText { color: #22a865; }
+.pill.done .dot { background: #3cc98a; }
+
+.tools { display: flex; gap: 4px; padding: 2px; opacity: 0; transition: opacity 0.15s; pointer-events: auto; -webkit-app-region: no-drag; }
+body.hover .tools { opacity: 1; }
+.tools button {
+  width: 28px; height: 28px; border-radius: var(--hud-radius, 14px); border: 2px solid var(--pill-border, #cdeff2);
+  background: var(--pill-bg, rgba(255, 255, 255, 0.95)); color: var(--pill-text, #3d5a63); font-size: 13px; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(60, 120, 130, 0.18);
+  display: flex; align-items: center; justify-content: center;
+}
+.tools button:hover { filter: brightness(1.08); transform: scale(1.1); }
+.tools button.off { opacity: 0.45; }
+
+body.small .bar { width: 34px; }
+body.small .bobber-ico { display: none; }
+body.small .pill { gap: 5px; padding: 0 9px; }
+body.small .tools { position: absolute; right: 2px; top: 30px; flex-direction: column; }
+body.tiny .sep:last-of-type, body.tiny #count { display: none; }
+body.tiny .bar { width: 28px; }
+
+#banner {
+  position: absolute; left: 50%; top: 34px; transform: translate(-50%, -8px) scale(0.9);
+  padding: 6px 14px; border-radius: 16px;
+  background: #ffffff;
+  border: 2px solid var(--c, #ddd);
+  box-shadow: 0 4px 12px rgba(60, 120, 130, 0.25);
+  font-size: 13px; white-space: nowrap; color: #3d5a63;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.3s, transform 0.35s cubic-bezier(.3, 1.6, .5, 1);
+}
+#banner.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+#banner .tier { color: var(--c); font-weight: bold; }
+#banner .tag { margin-left: 5px; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--c); color: #fff; }
+#banner .sub { display: block; font-size: 11px; color: #8aa3a9; text-align: center; margin-top: 1px; }
+
+#tip {
+  position: absolute; padding: 5px 9px; border-radius: 10px;
+  background: #ffffff; border: 2px solid #d7eef1; color: #3d5a63;
+  box-shadow: 0 3px 8px rgba(60, 120, 130, 0.2);
+  font-size: 12px; white-space: nowrap; pointer-events: none;
+  opacity: 0; transition: opacity 0.12s;
+}
+#tip.show { opacity: 1; }
+#tip .m { display: block; color: #8aa3a9; font-size: 11px; margin-top: 2px; }

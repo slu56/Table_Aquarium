@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>鱼种一览</title>
+  <style>
+    body { margin: 0; background: #0d1b24; color: #e3f1f4; font-family: "Microsoft YaHei UI", sans-serif; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <script src="../src/shared/fish-data.js"></script>
+  <script src="../src/renderer/fish-render.js"></script>
+  <script>
+    // 开发用：把所有鱼种画在一张图上（npm run sheet）
+    const FD = window.FishData, FR = window.FishRender;
+    const shiny = location.search.includes('shiny');
+    const COLS = 8, CW = 170, CH = 118;
+    const rows = Math.ceil(FD.SPECIES.length / COLS);
+    const c = document.getElementById('c');
+    const dpr = window.devicePixelRatio || 1;
+    c.width = COLS * CW * dpr; c.height = rows * CH * dpr;
+    c.style.width = COLS * CW + 'px'; c.style.height = rows * CH + 'px';
+    const g = c.getContext('2d');
+    const fish = FD.SPECIES.map((s, i) => FR.createFish({ speciesId: s.id, seed: 1000 + i * 7919, shiny }, 40));
+    function draw(t) {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.fillStyle = '#fff8ee'; g.fillRect(0, 0, COLS * CW, rows * CH);
+      FD.SPECIES.forEach((s, i) => {
+        const x = (i % COLS) * CW, y = Math.floor(i / COLS) * CH;
+        const tier = FD.TIER_MAP[s.tier];
+        const bg = g.createRadialGradient(x + CW / 2, y + 48, 5, x + CW / 2, y + 48, 90);
+        bg.addColorStop(0, '#bff0f3'); bg.addColorStop(1, '#8fd9e2');
+        g.fillStyle = bg; g.fillRect(x + 4, y + 4, CW - 8, 92);
+        g.fillStyle = tier.color; g.fillRect(x + 4, y + 4, 3, 92);
+        FR.drawDisplayFish(g, fish[i], t, { x: x + 6, y: y + 6, w: CW - 12, h: 88 });
+        g.fillStyle = tier.color; g.font = 'bold 12px "Microsoft YaHei UI"';
+        g.fillText(`${s.name}`, x + 8, y + 111);
+        g.fillStyle = '#7a8a90'; g.font = '11px "Microsoft YaHei UI"';
+        g.fillText(`${tier.name} ${(s.prob * 100).toFixed(s.prob < 0.01 ? 2 : 1)}%`, x + CW - 72, y + 111);
+      });
+    }
+    let t0 = performance.now();
+    (function loop(now) { draw((now - t0) / 1000 + 0.6); requestAnimationFrame(loop); })(t0);
+  </script>
+</body>
+</html>

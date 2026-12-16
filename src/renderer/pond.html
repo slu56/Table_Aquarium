@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+  <title>桌面鱼塘</title>
+  <link rel="stylesheet" href="pond.css" />
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <canvas id="overlay"></canvas>
+
+  <div id="topbar">
+    <div class="pill drag" id="statusPill">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">AI 空闲</span>
+      <span class="sep"></span>
+      <span class="bobber-ico" title="下一条鱼">🎣</span>
+      <span class="bar"><i id="barFill"></i></span>
+      <span id="eta">--:--</span>
+      <span class="sep"></span>
+      <span id="count" title="鱼塘中 / 全部">🐟 0</span>
+    </div>
+    <div class="tools">
+      <button data-act="dex" title="图鉴 / 我的鱼">📖</button>
+      <button data-act="style" title="换个鱼塘风格">🎨</button>
+      <button data-act="pin" title="总在最前">📌</button>
+      <button data-act="hide" title="隐藏到托盘（托盘图标可唤回）">✕</button>
+    </div>
+  </div>
+
+  <div id="banner"></div>
+  <div id="tip"></div>
+
+  <script src="../shared/fish-data.js"></script>
+  <script src="fish-render.js"></script>
+  <script src="themes.js"></script>
+  <script src="pond.js"></script>
+</body>
+</html>

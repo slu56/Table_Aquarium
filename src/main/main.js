@@ -1,0 +1,505 @@
+// 桌面鱼塘 - Electron 主进程
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, Notification } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { Store } = require('./store');
+const { ActivityMonitor } = require('./monitor');
+const { Game } = require('./game');
+const ClaudeStatus = require('./claude-status');
+const FishData = require('../shared/fish-data');
+const THEME_LIST = require('../renderer/themes.js').PondThemes.THEMES.map((t) => ({ id: t.id, name: t.name }));
+
+const argv = process.argv.slice(1);
+const flag = (name) => argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+const flagValue = (name) => { const f = flag(name); return f && f.includes('=') ? f.slice(f.indexOf('=') + 1) : null; };
+const DEV = !!flag('dev');
+const DEMO = !!flag('demo');          // 使用独立的临时存档 + 预置一批鱼，方便演示/截图
+const SHOT_DIR = flagValue('shot-dir'); // 自动截图到目录后退出（开发自测用）
+
+const GALLERY = flag('gallery');      // 生成 10 种风格的预览图
+if (DEMO) app.setPath('userData', path.join(app.getPath('temp'), 'desktop-fish-pond-demo'));
+if (GALLERY) app.setPath('userData', path.join(app.getPath('temp'), 'desktop-fish-pond-gallery'));
+// 透明悬浮窗在 Windows 上每帧都要从 GPU 回读画面，实测关闭硬件加速（软件渲染）反而更省 CPU。
+// 可在设置里打开"硬件加速"（重启生效），或用 --gpu / --no-gpu 临时指定。
+(() => {
+  let gpu = false;
+  try { gpu = !!JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'save.json'), 'utf8')).settings.gpu; } catch (_) {}
+  if (flag('gpu')) gpu = true;
+  if (flag('no-gpu')) gpu = false;
+  if (!gpu) app.disableHardwareAcceleration();
+})();
+
+const SIZES = { mini: [300, 215], small: [360, 260], medium: [480, 340], large: [640, 450] };
+const ROOT = path.join(__dirname, '..', '..');
+const ICON = path.join(ROOT, 'assets', 'icon.png');
+
+let pondWin = null;
+let panelWin = null;
+let tray = null;
+let store, monitor, game, agents;
+let lastNeeds = new Set();
+let hookAgents = [];            // 钩子报告的 Claude 会话状态
+let lastActivity = null;        // 会话文件活动（没装钩子的 Claude、Codex 也能看到）
+const firstSeen = new Map();    // 仅靠文件活动发现的会话 → 第一次看到的时间
+const dismissed = new Map();    // 刚被点掉的会话 → 时间（避免因为文件还"热"又冒出来）
+let lastSessionsSig = '';
+let quitting = false;
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showPond());
+  app.whenReady().then(init);
+}
+
+function init() {
+  app.setAppUserModelId('com.desktopfishpond.app');
+  store = new Store(app.getPath('userData'));
+  if (DEMO) seedDemo();
+  game = new Game(store);
+  monitor = new ActivityMonitor(() => store.state.settings);
+
+  monitor.on('status', (s) => {
+    for (const [id, src] of Object.entries(s.sources)) for (const it of src.list || []) {
+      const name = agents && agents.projectOf(id, it.session);
+      if (name) it.label = name;
+    }
+    game.onMonitorStatus(s);
+    lastActivity = s;
+    emitSessions();
+  });
+  game.on('progress', (p) => { broadcast('progress', p); updateTray(p); });
+  game.on('catch', (ev) => { broadcast('catch', ev); notifyCatch(ev); });
+  game.on('fishChanged', () => broadcast('state', snapshot()));
+
+  game.fillPond();   // 启动时按当前容量整理一下鱼塘
+  agents = new ClaudeStatus.AgentStatus();
+  agents.on('change', (list) => { hookAgents = list; emitSessions(); });
+  agents.start();
+
+  if (flag('sheet')) return renderSheet(flagValue('sheet'));
+  if (GALLERY) return renderGallery(flagValue('gallery'));
+  createPond();
+  createTray();
+  monitor.start();
+  if (SHOT_DIR) runScreenshots(SHOT_DIR);
+}
+
+// 开发用：把 10 种鱼塘风格渲染成预览图（npm run gallery）
+async function renderGallery(outDir) {
+  outDir = outDir || path.join(ROOT, 'docs', 'style-drafts');
+  const previewDir = path.join(ROOT, 'assets', 'theme-previews');
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(previewDir, { recursive: true });
+  const { THEMES } = require('../renderer/themes.js').PondThemes;
+  // 固定的一组"样板鱼"，保证每张稿子可比
+  const picks = [['kohaku', 48], ['sanke', 42], ['showa', 52], ['golden_koi', 60], ['oranda', 12], ['ryukin', 11], ['clownfish', 9], ['blue_tang', 24],
+    ['betta', 6], ['puffer', 16], ['red_carp', 32], ['crucian', 16], ['neon_tetra', 3], ['tiger_barb', 6], ['butterfly_koi', 62], ['manta', 160], ['kun', 1200], ['bug_fish', 6]];
+  store.state.fish = picks.map(([id, size], i) => ({ uid: 'g' + i, speciesId: id, size, shiny: i === 5, seed: 1000 + i * 7919, caughtAt: Date.now(), inPond: true }));
+  store.state.settings.pondCapacity = 80;
+  game = new Game(store);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const shots = [];
+  await Promise.all(THEMES.map(async (t, i) => {
+    // 隐藏窗口截图时覆盖层画布不会被合成，所以放到屏幕外显示
+    const w = new BrowserWindow({ x: -5000 - i * 500, y: -5000, width: 480, height: 340, show: false, frame: false, transparent: true, skipTaskbar: true, focusable: false, backgroundColor: '#00000000', useContentSize: true,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, backgroundThrottling: false } });
+    w.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 3) console.log(`[${t.id}]`, e.message, e.sourceId ? `${path.basename(e.sourceId)}:${e.lineNumber}` : ''); });
+    await w.loadFile(path.join(ROOT, 'src', 'renderer', 'pond.html'), { query: { theme: t.id, gallery: '1' } });
+    w.showInactive();
+    await w.webContents.executeJavaScript('window.__ready.then(() => window.__warmup(6))');
+    w.webContents.send('debug:agents', [{ id: 'g', project: '桌面鱼塘', state: 'done', message: '', since: Date.now() }]);
+    await wait(1500);
+    const png = (await w.webContents.capturePage()).toPNG();
+    const name = `${String(i + 1).padStart(2, '0')}-${t.id}.png`;
+    fs.writeFileSync(path.join(outDir, name), png);
+    fs.writeFileSync(path.join(previewDir, `${t.id}.png`), png);
+    shots[i] = { name: `${i + 1}. ${t.name}`, tags: t.tags.join(' · '), desc: t.desc, url: 'data:image/png;base64,' + png.toString('base64') };
+    w.destroy();
+  }));
+  // 拼一张总览图
+  const c = new BrowserWindow({ width: 400, height: 300, show: false, webPreferences: { contextIsolation: true } });
+  await c.loadFile(path.join(ROOT, 'scripts', 'gallery-compose.html'));
+  const dataUrl = await c.webContents.executeJavaScript(`window.compose(${JSON.stringify(shots)})`);
+  fs.writeFileSync(path.join(outDir, 'overview.png'), Buffer.from(dataUrl.split(',')[1], 'base64'));
+  console.log('gallery ->', outDir);
+  quitting = true;
+  app.quit();
+}
+
+// 开发用：把全部鱼种渲染成一张图（npm run sheet）
+async function renderSheet(out) {
+  out = out || path.join(ROOT, 'docs', 'species-sheet.png');
+  const shiny = !!flag('shiny');
+  const w = new BrowserWindow({ width: 8 * 170, height: 6 * 118, show: false, useContentSize: true, webPreferences: { offscreen: false } });
+  await w.loadFile(path.join(ROOT, 'scripts', 'sheet.html'), { search: shiny ? 'shiny' : '' });
+  await new Promise((r) => setTimeout(r, 1500));
+  const img = await w.webContents.capturePage();
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, img.toPNG());
+  console.log('species sheet ->', out);
+  quitting = true;
+  app.quit();
+}
+
+// ─────────────────── 窗口 ───────────────────
+
+function pondBounds() {
+  const st = store.state.settings;
+  const [w, h] = SIZES[flagValue('size') || st.pondSize] || SIZES.medium;
+  const wa = screen.getPrimaryDisplay().workArea;
+  let x = wa.x + wa.width - w - 24;
+  let y = wa.y + wa.height - h - 24;
+  if (st.position) {
+    const p = st.position;
+    const visible = screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return p.x + w * 0.3 > a.x && p.x < a.x + a.width - w * 0.3 && p.y > a.y - 10 && p.y < a.y + a.height - 40;
+    });
+    if (visible) ({ x, y } = p);
+  }
+  return { x: Math.round(x), y: Math.round(y), width: w, height: h };
+}
+
+function createPond() {
+  const st = store.state.settings;
+  pondWin = new BrowserWindow({
+    ...pondBounds(),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: st.alwaysOnTop,
+    show: false,
+    title: '桌面鱼塘',
+    icon: ICON,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  pondWin.setOpacity(st.opacity || 1);
+  if (st.alwaysOnTop) pondWin.setAlwaysOnTop(true, 'floating');
+  pondWin.loadFile(path.join(ROOT, 'src', 'renderer', 'pond.html'), { query: flagValue('fps') ? { fps: flagValue('fps') } : {} });
+  pondWin.once('ready-to-show', () => pondWin.showInactive());
+  pondWin.on('moved', () => {
+    const [x, y] = pondWin.getPosition();
+    store.state.settings.position = { x, y };
+    store.save();
+  });
+  pondWin.on('close', (e) => { if (!quitting) { e.preventDefault(); pondWin.hide(); } });
+}
+
+function openPanel(tab) {
+  if (panelWin && !panelWin.isDestroyed()) {
+    if (panelWin.isMinimized()) panelWin.restore();
+    panelWin.show();
+    panelWin.focus();
+    if (tab) panelWin.webContents.send('panel:tab', tab);
+    return panelWin;
+  }
+  panelWin = new BrowserWindow({
+    width: 900,
+    height: 640,
+    minWidth: 720,
+    minHeight: 500,
+    title: '桌面鱼塘 · 图鉴',
+    icon: ICON,
+    backgroundColor: '#0d1b24',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  panelWin.setMenu(null);
+  panelWin.loadFile(path.join(ROOT, 'src', 'renderer', 'panel.html'), { query: { tab: tab || 'dex' } });
+  panelWin.once('ready-to-show', () => panelWin.show());
+  panelWin.on('closed', () => { panelWin = null; });
+  return panelWin;
+}
+
+function showPond() {
+  if (!pondWin) return;
+  pondWin.showInactive();
+  if (store.state.settings.alwaysOnTop) pondWin.setAlwaysOnTop(true, 'floating');
+  updateTrayMenu();
+}
+
+function togglePond() {
+  if (!pondWin) return;
+  if (pondWin.isVisible()) pondWin.hide(); else showPond();
+  updateTrayMenu();
+}
+
+// ─────────────────── 托盘 ───────────────────
+
+function trayImage() {
+  if (fs.existsSync(ICON)) return nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
+  return nativeImage.createEmpty();
+}
+
+function createTray() {
+  tray = new Tray(trayImage());
+  tray.setToolTip('桌面鱼塘');
+  tray.on('click', togglePond);
+  updateTrayMenu();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const st = store.state.settings;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: pondWin && pondWin.isVisible() ? '隐藏鱼塘' : '显示鱼塘', click: togglePond },
+    { label: '图鉴', click: () => openPanel('dex') },
+    { label: '我的鱼', click: () => openPanel('mine') },
+    { label: '设置', click: () => openPanel('settings') },
+    { label: '风格', submenu: THEME_LIST.map((t) => ({ label: t.name, type: 'radio', checked: (st.theme || 'cream') === t.id, click: () => applySettings({ theme: t.id }) })) },
+    { type: 'separator' },
+    { label: '总在最前', type: 'checkbox', checked: st.alwaysOnTop, click: (mi) => applySettings({ alwaysOnTop: mi.checked }) },
+    { type: 'separator' },
+    { label: '退出', click: () => { quitting = true; app.quit(); } },
+  ]));
+}
+
+function fmtDuration(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function updateTray(p) {
+  if (!tray) return;
+  const left = (p.interval - p.progress) / Math.max(p.multiplier, 1);
+  const status = p.monitor.active ? `AI 工作中 ×${p.multiplier}` : 'AI 空闲';
+  tray.setToolTip(`桌面鱼塘 · ${status}\n下一条鱼还需 ${fmtDuration(left)} 的 AI 工作\n鱼塘 ${game.pondCount()} 条 / 共 ${store.state.fish.length} 条`);
+}
+
+// ─────────────────── 通知 ───────────────────
+
+function notifyCatch(ev) {
+  const min = store.state.settings.notifyMinTier;
+  if (!min || min === 'none') return;
+  if (FishData.tierRank(ev.tier) < FishData.tierRank(min)) return;
+  if (!Notification.isSupported()) return;
+  const sp = FishData.SPECIES_MAP[ev.fish.speciesId];
+  const tier = FishData.TIER_MAP[ev.tier];
+  const n = new Notification({
+    title: `🎣 钓到【${tier.name}】${ev.fish.shiny ? '✨闪光 ' : ''}${sp.name}！`,
+    body: `${ev.fish.size} cm${ev.isNew ? ' · 图鉴新收录' : ''}\n${sp.desc}`,
+    icon: ICON,
+    silent: false,
+  });
+  n.on('click', () => openPanel('mine'));
+  n.show();
+}
+
+// ─────────────────── 设置 / IPC ───────────────────
+
+function snapshot() {
+  const st = store.state;
+  return {
+    fish: st.fish,
+    dex: st.dex,
+    stats: st.stats,
+    log: st.log,
+    settings: st.settings,
+    progress: game.progressInfo(),
+    agents: sessionList(),
+    hooks: ClaudeStatus.hookStatus(),
+    dev: DEV || DEMO,
+    userData: app.getPath('userData'),
+  };
+}
+
+function applySettings(patch) {
+  const st = store.state.settings;
+  const prev = { ...st, sources: { ...st.sources } };
+  Object.assign(st, patch);
+  if (patch.sources) st.sources = { ...prev.sources, ...patch.sources };
+  if ('catchMinutes' in patch) st.catchMinutes = Math.min(120, Math.max(0.5, Number(patch.catchMinutes) || 5));
+  if ('pondCapacity' in patch) st.pondCapacity = Math.min(30, Math.max(3, Math.round(Number(patch.pondCapacity) || 15)));
+  if ('opacity' in patch) st.opacity = Math.min(1, Math.max(0.3, Number(patch.opacity) || 1));
+  if ('theme' in patch && !THEME_LIST.some((t) => t.id === patch.theme)) st.theme = 'cream';
+  if ('fps' in patch) st.fps = [15, 20, 30].includes(Number(patch.fps)) ? Number(patch.fps) : 20;
+
+  if (pondWin) {
+    if ('alwaysOnTop' in patch) pondWin.setAlwaysOnTop(!!st.alwaysOnTop, 'floating');
+    if ('opacity' in patch) pondWin.setOpacity(st.opacity);
+    if ('pondSize' in patch && patch.pondSize !== prev.pondSize) {
+      const [w, h] = SIZES[st.pondSize] || SIZES.medium;
+      const b = pondWin.getBounds();
+      // 以右下角为锚点缩放，避免跑出屏幕
+      pondWin.setBounds({ x: b.x + b.width - w, y: b.y + b.height - h, width: w, height: h });
+    }
+  }
+  if ('autoLaunch' in patch) {
+    try {
+      app.setLoginItemSettings(app.isPackaged
+        ? { openAtLogin: !!st.autoLaunch }
+        : { openAtLogin: !!st.autoLaunch, path: process.execPath, args: [app.getAppPath()] });
+    } catch (e) { console.warn('[autoLaunch]', e.message); }
+  }
+  if ('pondCapacity' in patch) game.fillPond();
+  if ('sources' in patch || 'customDirs' in patch) monitor.reconfigure();
+  store.save();
+  updateTrayMenu();
+  broadcast('state', snapshot());
+  broadcast('progress', game.progressInfo());
+  return st;
+}
+
+ipcMain.handle('state:get', () => snapshot());
+ipcMain.handle('settings:set', (_e, patch) => applySettings(patch || {}));
+ipcMain.handle('fish:setInPond', (_e, uid, v) => game.setInPond(uid, v));
+ipcMain.handle('fish:release', (_e, uid) => game.release(uid));
+ipcMain.handle('dev:catch', (_e, tier) => (DEV || DEMO) ? game.catchFish('debug', tier || null) : null);
+ipcMain.on('panel:open', (_e, tab) => openPanel(tab));
+ipcMain.on('pond:hide', () => { if (pondWin) pondWin.hide(); updateTrayMenu(); });
+ipcMain.on('pond:mouse', (e, ignore) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  if (win && win === pondWin) win.setIgnoreMouseEvents(!!ignore, { forward: true });
+});
+ipcMain.on('app:quit', () => { quitting = true; app.quit(); });
+ipcMain.handle('hooks:install', () => {
+  try { const r = ClaudeStatus.installHooks(path.join(ROOT, 'src', 'hooks', 'fishpond-hook.js')); broadcast('state', snapshot()); return { ok: true, status: r }; }
+  catch (e) { return { ok: false, msg: e.message }; }
+});
+ipcMain.handle('hooks:uninstall', () => {
+  try { const r = ClaudeStatus.uninstallHooks(); broadcast('state', snapshot()); return { ok: true, status: r }; }
+  catch (e) { return { ok: false, msg: e.message }; }
+});
+ipcMain.on('agent:dismiss', (_e, id) => {
+  dismissed.set(id, Date.now());
+  if (agents) agents.dismiss(id);
+  emitSessions(true);
+});
+
+/** 合并"钩子状态"和"文件活动"，得到鱼塘里每条会话鱼的状态 */
+function sessionList() {
+  const now = Date.now();
+  const map = new Map();
+  for (const a of hookAgents) map.set(a.id, { ...a });
+  if (lastActivity && store.state.settings.showAgents !== false) {
+    for (const [srcId, src] of Object.entries(lastActivity.sources || {})) {
+      if (!src.enabled) continue;
+      for (const it of src.list || []) {
+        const id = `${srcId}:${it.session}`;
+        if (map.has(id)) continue;
+        if (now - (dismissed.get(id) || 0) < 90e3) continue;
+        if (!firstSeen.has(id)) firstSeen.set(id, now);
+        map.set(id, { id, src: srcId, project: it.label || src.name, state: 'working', message: '', action: '', since: firstSeen.get(id), fileOnly: true });
+      }
+    }
+  }
+  for (const [id, t] of firstSeen) if (now - t > 6 * 3600e3) firstSeen.delete(id);
+  return [...map.values()].slice(0, 8);
+}
+
+function emitSessions(force) {
+  const list = sessionList();
+  const sig = JSON.stringify(list.map((a) => [a.id, a.state, a.action, a.message, a.project]));
+  if (!force && sig === lastSessionsSig) return;
+  lastSessionsSig = sig;
+  onAgentsChange(list);
+}
+
+// Claude 会话状态变化：推给窗口；有会话"需要你"且鱼塘被藏起来时，自动把鱼塘叫出来
+function onAgentsChange(list) {
+  broadcast('agents', list);
+  const needs = new Set(list.filter((a) => a.state === 'needs_you').map((a) => a.id));
+  const fresh = [...needs].some((id) => !lastNeeds.has(id));
+  lastNeeds = needs;
+  if (fresh && store.state.settings.showOnNeed && pondWin && !pondWin.isVisible()) showPond();
+  if (tray) {
+    const n = list.find((a) => a.state === 'needs_you');
+    const d = list.find((a) => a.state === 'done');
+    if (n) tray.setToolTip(`桌面鱼塘 · ${n.project} 需要你：${n.message}`);
+    else if (d) tray.setToolTip(`桌面鱼塘 · ${d.project} 做完啦`);
+  }
+}
+
+function broadcast(channel, payload) {
+  for (const w of [pondWin, panelWin]) {
+    if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
+  }
+}
+
+app.on('before-quit', () => {
+  quitting = true;
+  if (monitor) monitor.stop();
+  if (agents) agents.stop();
+  if (store) store.flush();
+});
+app.on('window-all-closed', () => { /* 常驻托盘，不退出 */ });
+
+// ─────────────────── 演示 / 自测 ───────────────────
+
+function seedDemo() {
+  const st = store.state;
+  if (st.fish.length) return;
+  const { Game: G } = require('./game');
+  const g = new G(store);
+  const tiers = ['common', 'common', 'common', 'common', 'uncommon', 'uncommon', 'uncommon', 'rare', 'rare', 'rare', 'epic', 'epic', 'legendary', 'legendary', 'mythic'];
+  for (let i = 0; i < 26; i++) g.catchFish('demo', tiers[i % tiers.length]);
+  // 再保证每种鱼至少一条进图鉴的一部分，方便看图鉴效果
+  for (const sp of FishData.SPECIES.slice(0, 40)) {
+    if (!st.dex[sp.id]) st.dex[sp.id] = { count: 1, firstAt: Date.now(), maxSize: sp.size[0], shinyCount: 0 };
+  }
+  st.stats.activeSeconds = 3 * 3600 + 1234;
+  st.stats.bySource = { claude: 2 * 3600, codex: 3600 + 1234 };
+  st.progress = st.settings.catchMinutes * 60 * 0.62;
+  store.flush();
+}
+
+async function runScreenshots(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const save = async (win, name) => {
+    const t0 = Date.now(); const img = await win.webContents.capturePage(); console.log('[shot]', name, Date.now() - t0, 'ms');
+    fs.writeFileSync(path.join(dir, name), img.toPNG());
+  };
+  await wait(3500);
+  await save(pondWin, 'pond.png');
+  const now = Date.now();
+  pondWin.webContents.send('debug:agents', [
+    { id: 'claude:a', src: 'claude', project: '桌面鱼塘', state: 'needs_you', message: '想运行：Run unit tests，等你批准', action: '编辑 pond.js', since: now },
+    { id: 'claude:b', src: 'claude', project: 'pku_rabbit', state: 'working', message: '', action: '运行：Build Unity project', since: now },
+    { id: 'codex:c', src: 'codex', project: 'Codex', state: 'working', message: '', action: '', since: now },
+  ]);
+  await wait(2500);
+  await save(pondWin, 'pond-needs.png');
+  pondWin.webContents.send('debug:agents', [
+    { id: 'claude:a', src: 'claude', project: '桌面鱼塘', state: 'done', message: '', action: '做完啦', since: now },
+    { id: 'claude:b', src: 'claude', project: 'pku_rabbit', state: 'working', message: '', action: '编辑 BallTracker.cs', since: now },
+    { id: 'codex:c', src: 'codex', project: 'Codex', state: 'working', message: '', action: '', since: now },
+  ]);
+  await wait(400);
+  await save(pondWin, 'pond-done.png');
+  pondWin.webContents.send('debug:agents', []);
+  if (flag('pond-only')) { quitting = true; return app.quit(); }
+  game.catchFish('debug', 'legendary');
+  await wait(1200);
+  await save(pondWin, 'pond-catch.png');
+  pondWin.webContents.send('debug:hover');
+  await wait(400);
+  for (const tab of ['dex', 'mine', 'style', 'stats', 'settings']) {
+    const w = openPanel(tab);
+    await wait(tab === 'dex' ? 2500 : 900);
+    await save(w, `panel-${tab}.png`);
+  }
+  const w = openPanel('dex');
+  w.webContents.send('debug:detail', 'kun');
+  await wait(900);
+  await save(w, 'panel-detail.png');
+  quitting = true;
+  app.quit();
+}

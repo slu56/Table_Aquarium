@@ -1,0 +1,35 @@
+{
+  "name": "desktop-fish-pond",
+  "productName": "桌面鱼塘",
+  "version": "0.1.0",
+  "description": "桌面鱼塘：AI 在干活，你在摸鱼——检测到 Claude / Codex 工作时自动钓鱼，养进桌面小鱼塘。",
+  "main": "src/main/main.js",
+  "author": "slu56",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "icon": "node scripts/make-icon.js",
+    "test": "node scripts/test-gacha.js && node scripts/test-game.js && node scripts/test-hooks.js",
+    "sheet": "electron . --sheet",
+    "gallery": "electron . --gallery",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  },
+  "build": {
+    "appId": "com.desktopfishpond.app",
+    "productName": "桌面鱼塘",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "assets/icon.png"
+    }
+  }
+}

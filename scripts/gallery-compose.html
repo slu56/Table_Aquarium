@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8" /><title>风格总览</title></head>
+<body>
+<script>
+  // 把 10 张风格稿拼成一张总览图（2 列 × 5 行），背景模拟桌面壁纸
+  window.compose = async (shots) => {
+    const load = (src) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+    const imgs = await Promise.all(shots.map((s) => load(s.url)));
+    const TW = 480, TH = 340, PAD = 24, LABEL = 46, COLS = 2;
+    const rows = Math.ceil(shots.length / COLS);
+    const W = COLS * TW + (COLS + 1) * PAD, H = 70 + rows * (TH + LABEL + PAD) + PAD;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f6f3ee'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#2f4a52'; g.font = 'bold 26px "Microsoft YaHei UI"'; g.fillText('桌面鱼塘 · 10 种风格稿', PAD, 46);
+    g.fillStyle = '#8a9da3'; g.font = '14px "Microsoft YaHei UI"'; g.fillText('同一批鱼、同一个"做完啦"浮漂，在不同风格下的样子（背景是模拟的桌面壁纸）', PAD + 320, 46);
+    shots.forEach((s, i) => {
+      const x = PAD + (i % COLS) * (TW + PAD), y = 70 + Math.floor(i / COLS) * (TH + LABEL + PAD);
+      // 模拟桌面壁纸
+      const wg = g.createLinearGradient(x, y, x + TW, y + TH);
+      const walls = [['#c9d6e3', '#e9e4f0'], ['#d8e4d5', '#eef0e4'], ['#e8dccb', '#f3ece2'], ['#cfd9e6', '#dfe8ef'], ['#3b4a5e', '#56667d']];
+      const wc = walls[i % walls.length];
+      wg.addColorStop(0, wc[0]); wg.addColorStop(1, wc[1]);
+      g.save();
+      g.beginPath(); g.roundRect(x, y, TW, TH, 14); g.clip();
+      g.fillStyle = wg; g.fillRect(x, y, TW, TH);
+      g.drawImage(imgs[i], x, y, TW, TH);
+      g.restore();
+      g.fillStyle = '#2f4a52'; g.font = 'bold 17px "Microsoft YaHei UI"'; g.fillText(s.name, x + 4, y + TH + 22);
+      const nw = g.measureText(s.name).width;
+      g.fillStyle = '#4fb6ad'; g.font = 'bold 12px "Microsoft YaHei UI"'; g.fillText(s.tags, x + 14 + nw, y + TH + 22);
+      g.fillStyle = '#7b8f95'; g.font = '13px "Microsoft YaHei UI"'; g.fillText(s.desc, x + 4, y + TH + 41);
+    });
+    return c.toDataURL('image/png');
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+  <title>桌面鱼塘 · 图鉴</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">🐟 桌面鱼塘</div>
+    <nav id="tabs">
+      <button data-tab="dex">图鉴</button>
+      <button data-tab="mine">我的鱼</button>
+      <button data-tab="style">风格</button>
+      <button data-tab="stats">统计</button>
+      <button data-tab="settings">设置</button>
+    </nav>
+    <div class="status" id="hdrStatus"></div>
+  </header>
+
+  <main>
+    <section id="tab-dex" class="tab"></section>
+    <section id="tab-mine" class="tab"></section>
+    <section id="tab-style" class="tab"></section>
+    <section id="tab-stats" class="tab"></section>
+    <section id="tab-settings" class="tab"></section>
+  </main>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-card" id="modalCard"></div>
+  </div>
+  <div id="toast"></div>
+
+  <script src="../shared/fish-data.js"></script>
+  <script src="fish-render.js"></script>
+  <script src="themes.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>
