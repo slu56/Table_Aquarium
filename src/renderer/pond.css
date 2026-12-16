@@ -108,3 +108,36 @@ body.fishing #overlay { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://
 .cc-btns button { flex: 1; border: 2px solid #d7eef1; background: #f5fbfb; color: #3d5a63; border-radius: 10px; padding: 4px 0; font-size: 12px; cursor: pointer; font-family: inherit; }
 .cc-btns button:hover { border-color: #4fc8c0; }
 .cc-btns button.danger { color: #e8456a; }
+
+/* 右键菜单 */
+#ctxMenu {
+  position: absolute; z-index: 20; min-width: 190px; max-width: 220px; max-height: calc(100% - 8px); overflow-y: auto;
+  padding: 5px; border-radius: 16px;
+  background: var(--menu-bg, #ffffff); border: 2px solid var(--pill-border, #cdeff2); color: var(--pill-text, #3d5a63);
+  scrollbar-width: none;
+  box-shadow: 0 10px 26px rgba(30, 70, 80, 0.28);
+  font-size: 12px; display: none;
+  transform-origin: top left; animation: cmIn 0.14s ease-out;
+}
+#ctxMenu.show { display: block; }
+#ctxMenu::-webkit-scrollbar { display: none; }
+@keyframes cmIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+#ctxMenu .cm-head { padding: 3px 8px 5px; font-weight: bold; line-height: 1.35; }
+#ctxMenu .cm-head small { display: block; font-weight: normal; font-size: 11px; opacity: 0.65; }
+#ctxMenu .cm-seg { display: flex; gap: 3px; padding: 3px; margin: 0 2px 3px; border-radius: 12px; background: rgba(127, 160, 170, 0.14); }
+#ctxMenu .cm-seg button { flex: 1; border: none; background: transparent; color: inherit; padding: 4px 0; border-radius: 9px; cursor: pointer; font-family: inherit; font-size: 12px; }
+#ctxMenu .cm-seg button.on { background: var(--pill-strong, #4fc8c0); color: #ffffff; font-weight: bold; box-shadow: 0 2px 6px rgba(40, 90, 100, 0.25); }
+#ctxMenu .cm-item { display: flex; align-items: center; gap: 7px; width: 100%; border: none; background: transparent; color: inherit; text-align: left; padding: 5px 8px; border-radius: 10px; cursor: pointer; font-family: inherit; font-size: 12px; }
+#ctxMenu .cm-item span { width: 16px; text-align: center; }
+#ctxMenu .cm-item i { margin-left: auto; font-style: normal; font-size: 11px; opacity: 0.55; }
+#ctxMenu .cm-item:hover { background: rgba(127, 190, 200, 0.18); }
+#ctxMenu .cm-sep { height: 1px; margin: 3px 6px; background: var(--pill-border, #e3eeee); opacity: 0.8; }
+#ctxMenu .cm-label { display: flex; padding: 3px 8px 1px; font-size: 11px; opacity: 0.75; }
+#ctxMenu .cm-label em { margin-left: auto; font-style: normal; font-weight: bold; opacity: 0.9; }
+#ctxMenu .cm-themes { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; padding: 3px 7px 5px; }
+#ctxMenu .cm-themes button { aspect-ratio: 1; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.9); cursor: pointer; padding: 0;
+  background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 1px 4px rgba(30, 70, 80, 0.3); transition: transform 0.1s; }
+#ctxMenu .cm-themes button:hover { transform: scale(1.15); }
+#ctxMenu .cm-themes button.on { outline: 2px solid var(--pill-strong, #4fc8c0); outline-offset: 1px; }
+body.small #ctxMenu { font-size: 11px; min-width: 160px; }
+body.small #ctxMenu .cm-item { padding: 4px 7px; }

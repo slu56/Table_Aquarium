@@ -109,7 +109,7 @@
   const THEMES = [
     // 1 ─ 奶油萌系
     {
-      id: 'cream', name: '奶油萌系', tags: ['2D', '萌'], desc: '草地 + 沙圈 + 浅水，粗描边大眼睛，软萌治愈',
+      id: 'cream', swatch: ['#a8dc7c', '#8fdde6'], name: '奶油萌系', tags: ['2D', '萌'], desc: '草地 + 沙圈 + 浅水，粗描边大眼睛，软萌治愈',
       shape: blobShape, margin: [22, 4, 18],
       fish: { palette: 'cute', outline: 1, eyes: 'cute', blush: true, mouth: true, gloss: true },
       shadow: { color: 'rgba(40,120,130,0.18)', off: 1 }, ripple: '255,255,255',
@@ -162,7 +162,7 @@
 
     // 2 ─ 极简纯色
     {
-      id: 'minimal', name: '极简纯色', tags: ['2D', '极简'], desc: '白色卡片 + 纯色水面，无描边小圆点眼睛，安静不打扰',
+      id: 'minimal', swatch: ['#ffffff', '#bfe3e8'], name: '极简纯色', tags: ['2D', '极简'], desc: '白色卡片 + 纯色水面，无描边小圆点眼睛，安静不打扰',
       shape: squircle(3.4), margin: [16, 6, 12],
       fish: { palette: 'flat', outline: 0, eyes: 'dot', blush: false, mouth: false, gloss: false, chub: 0.82 },
       shadow: { color: 'rgba(30,70,80,0.09)', off: 0.8 }, ripple: '255,255,255',
@@ -182,7 +182,7 @@
 
     // 3 ─ 水墨禅意
     {
-      id: 'ink', name: '水墨禅意', tags: ['2D', '国风'], desc: '宣纸底色 + 枯笔池岸 + 墨色荷叶，鱼只留一抹朱红',
+      id: 'ink', swatch: ['#f4eee0', '#3a3a36'], name: '水墨禅意', tags: ['2D', '国风'], desc: '宣纸底色 + 枯笔池岸 + 墨色荷叶，鱼只留一抹朱红',
       shape: blobShape, margin: [20, 4, 14],
       fish: { palette: 'ink', outline: 0, eyes: 'dot', blush: false, mouth: false, gloss: false, soft: 0.5, chub: 0.85 },
       shadow: { color: 'rgba(60,60,55,0.1)', off: 1 }, ripple: '80,80,75',
@@ -236,7 +236,7 @@
 
     // 4 ─ 日式庭院（微 3D）
     {
-      id: 'zen', name: '日式庭院', tags: ['微3D', '写实'], desc: '青苔地 + 立体石岸 + 深色池水，漂着几片红枫',
+      id: 'zen', swatch: ['#5f8f50', '#1b5763'], name: '日式庭院', tags: ['微3D', '写实'], desc: '青苔地 + 立体石岸 + 深色池水，漂着几片红枫',
       shape: blobShape, margin: [24, 4, 20],
       fish: { palette: 'natural', outline: 0.45, eyes: 'small', blush: false, mouth: false, gloss: true, shade3d: true, chub: 0.85 },
       shadow: { color: 'rgba(0,25,30,0.3)', off: 1.7 }, ripple: '220,245,245',
@@ -307,7 +307,7 @@
 
     // 5 ─ 玻璃鱼缸（3D）
     {
-      id: 'bowl', name: '玻璃鱼缸', tags: ['3D', '鱼缸'], desc: '透明圆鱼缸，能看到缸壁里的水和彩色砂石，还有一只小黄鸭',
+      id: 'bowl', swatch: ['#e6f8fc', '#58bfd8'], name: '玻璃鱼缸', tags: ['3D', '鱼缸'], desc: '透明圆鱼缸，能看到缸壁里的水和彩色砂石，还有一只小黄鸭',
       shape: ellipseShape, margin: [20, 8, 46],
       fish: { palette: 'cute', outline: 0.8, eyes: 'cute', blush: true, mouth: true, gloss: true },
       shadow: { color: 'rgba(20,90,110,0.18)', off: 1.2 }, ripple: '255,255,255',
@@ -389,7 +389,7 @@
 
     // 6 ─ 像素复古
     {
-      id: 'pixel', name: '像素复古', tags: ['2D', '像素'], desc: '低分辨率像素画，复古游戏机配色',
+      id: 'pixel', swatch: ['#38b764', '#41a6f6'], name: '像素复古', tags: ['2D', '像素'], desc: '低分辨率像素画，复古游戏机配色',
       shape: blobShape, margin: [22, 4, 18], pixel: 2, fishScale: 1.05,
       fish: { palette: 'pixel', outline: 1, outlineColor: '#1a1c2c', eyes: 'dot', blush: false, mouth: false, gloss: false },
       shadow: { color: 'rgba(20,40,80,0.25)', off: 1 }, ripple: '255,255,255',
@@ -424,7 +424,7 @@
 
     // 7 ─ 夜光萤火
     {
-      id: 'night', name: '夜光萤火', tags: ['2D', '夜间'], desc: '深夜的池塘，鱼儿微微发光，萤火虫在水面飞舞',
+      id: 'night', swatch: ['#1d3b2e', '#173a5e'], name: '夜光萤火', tags: ['2D', '夜间'], desc: '深夜的池塘，鱼儿微微发光，萤火虫在水面飞舞',
       shape: blobShape, margin: [22, 4, 18],
       fish: { palette: 'neon', outline: 0.5, eyes: 'cute', blush: false, mouth: false, gloss: true, glowAll: true },
       shadow: { color: 'rgba(0,0,0,0.3)', off: 1 }, ripple: '150,220,255',
@@ -483,7 +483,7 @@
 
     // 8 ─ 糖果甜甜圈
     {
-      id: 'candy', name: '糖果甜甜圈', tags: ['2D', '甜系'], desc: '粉色糖霜甜甜圈池岸，彩色糖针 + 马卡龙浮漂',
+      id: 'candy', swatch: ['#ffa6cb', '#bfe9fb'], name: '糖果甜甜圈', tags: ['2D', '甜系'], desc: '粉色糖霜甜甜圈池岸，彩色糖针 + 马卡龙浮漂',
       shape: blobShape, margin: [22, 4, 18],
       fish: { palette: 'pastel', outline: 0.9, eyes: 'cute', blush: true, mouth: true, gloss: true },
       shadow: { color: 'rgba(150,110,200,0.16)', off: 1 }, ripple: '255,255,255',
@@ -538,7 +538,7 @@
 
     // 9 ─ 纸艺叠层（微 3D）
     {
-      id: 'paper', name: '纸艺叠层', tags: ['微3D', '纸艺'], desc: '一层层剪纸叠出来的池塘，投影营造纵深',
+      id: 'paper', swatch: ['#ead9b8', '#58aad3'], name: '纸艺叠层', tags: ['微3D', '纸艺'], desc: '一层层剪纸叠出来的池塘，投影营造纵深',
       shape: blobShape, margin: [20, 4, 16],
       fish: { palette: 'paper', outline: 0, eyes: 'dot', eyeColor: '#2f3a40', blush: false, mouth: false, gloss: false, chub: 0.9 },
       shadow: { color: 'rgba(20,50,70,0.32)', off: 1.7 }, ripple: '255,255,255',
@@ -569,7 +569,7 @@
 
     // 10 ─ 2.5D 木平台
     {
-      id: 'deck', name: '2.5D 木平台', tags: ['2.5D', '木台'], desc: '木板平台围着方形水池，能看到池壁的厚度，角落摆着盆栽',
+      id: 'deck', swatch: ['#d6a067', '#3e9fb2'], name: '2.5D 木平台', tags: ['2.5D', '木台'], desc: '木板平台围着方形水池，能看到池壁的厚度，角落摆着盆栽',
       shape: squircle(4), margin: [32, 16, 30],
       fish: { palette: 'cute', outline: 0.7, eyes: 'small', blush: true, mouth: false, gloss: true, shade3d: true },
       shadow: { color: 'rgba(0,40,50,0.24)', off: 1.3 }, ripple: '255,255,255',

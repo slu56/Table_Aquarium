@@ -314,6 +314,22 @@
     return { speciesId: species.id, tier: tier.id, size, shiny, seed, pity: !!forceEpic };
   }
 
+  // 体重估算：W(g) = k × 体长³，k 按体型（细长的鱼轻、圆滚滚的鱼重）
+  const DENSITY = { eel: 0.004, slim: 0.009, long: 0.008, shark: 0.01, sturgeon: 0.008, carp: 0.014, koi: 0.013, catfish: 0.011, round: 0.025, disc: 0.02, puffer: 0.03, ray: 0.012 };
+  function weightOf(species, sizeCm) {
+    return (DENSITY[species.look.shape] || 0.013) * Math.pow(sizeCm, 3);
+  }
+  function formatWeight(g) {
+    if (g < 1000) return `${Math.max(1, Math.round(g))} g`;
+    if (g < 1e6) return `${(g / 1000).toFixed(g < 1e4 ? 1 : 0)} kg`;
+    return `${(g / 1e6).toFixed(1)} 吨`;
+  }
+  /** 钓起这条鱼需要拉几下：越重、越稀有越难拉 */
+  function reelClicks(species, sizeCm) {
+    const w = weightOf(species, sizeCm);
+    return Math.max(4, Math.min(22, Math.round(3 + 2.5 * Math.log10(1 + w) + tierRank(species.tier) * 0.6)));
+  }
+
   /** 尺寸评级：前 10% 为"巨物" */
   function sizeGrade(species, size) {
     const [min, max] = species.size;
@@ -323,5 +339,5 @@
     return '';
   }
 
-  return { TIERS, TIER_MAP, SPECIES, SPECIES_MAP, SHINY_RATE, PITY_EPIC, rollFish, tierRank, sizeGrade };
+  return { TIERS, TIER_MAP, SPECIES, SPECIES_MAP, SHINY_RATE, PITY_EPIC, rollFish, tierRank, sizeGrade, weightOf, formatWeight, reelClicks };
 });

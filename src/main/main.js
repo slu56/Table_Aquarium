@@ -370,28 +370,6 @@ ipcMain.on('pond:mouse', (e, ignore) => {
 });
 ipcMain.on('app:quit', () => { quitting = true; app.quit(); });
 
-// 鱼塘右键菜单
-ipcMain.on('pond:context', (e, info) => {
-  if (!pondWin || BrowserWindow.fromWebContents(e.sender) !== pondWin) return;
-  const send = (act) => pondWin.webContents.send('pond:action', { x: info.x, y: info.y, ...act });
-  const st = store.state.settings;
-  const tpl = [
-    { label: '喂鱼模式（左键撒鱼食）', type: 'radio', checked: info.mode !== 'fish', click: () => send({ type: 'mode', mode: 'feed' }) },
-    { label: '钓鱼模式（左键把鱼钓上来）', type: 'radio', checked: info.mode === 'fish', click: () => send({ type: 'mode', mode: 'fish' }) },
-    { type: 'separator' },
-  ];
-  if (info.uid) tpl.push({ label: `钓起这条 ${info.fish}`, click: () => send({ type: 'hook', uid: info.uid }) });
-  else if (info.inPond) tpl.push({ label: '在这里撒一把鱼食', click: () => send({ type: 'feed' }) });
-  tpl.push(
-    { type: 'separator' },
-    { label: '图鉴 / 我的鱼', click: () => openPanel('dex') },
-    { label: '换个风格', submenu: THEME_LIST.map((t) => ({ label: t.name, type: 'radio', checked: (st.theme || 'cream') === t.id, click: () => applySettings({ theme: t.id }) })) },
-    { label: '设置', click: () => openPanel('settings') },
-    { type: 'separator' },
-    { label: '隐藏鱼塘', click: () => { pondWin.hide(); updateTrayMenu(); } },
-  );
-  Menu.buildFromTemplate(tpl).popup({ window: pondWin });
-});
 ipcMain.handle('hooks:install', () => {
   try { const r = ClaudeStatus.installHooks(path.join(ROOT, 'src', 'hooks', 'fishpond-hook.js')); broadcast('state', snapshot()); return { ok: true, status: r }; }
   catch (e) { return { ok: false, msg: e.message }; }
@@ -507,11 +485,23 @@ async function runScreenshots(dir) {
   ]);
   await wait(400);
   await save(pondWin, 'pond-done.png');
+  // 钓鱼：抛竿 → 等到咬钩 → 连点一半 → 点满 → 卡片
+  const rodState = () => pondWin.webContents.executeJavaScript('window.__rod && window.__rod()');
   pondWin.webContents.send('debug:fishing');
-  await wait(900);
-  await save(pondWin, 'pond-bite.png');
-  await wait(1600);
-  await save(pondWin, 'pond-card.png');
+  await wait(500);
+  await save(pondWin, 'fish-1-wait.png');
+  for (let i = 0; i < 60; i++) { const r = await rodState(); if (r && r.phase === 'bite') break; await wait(100); }
+  await save(pondWin, 'fish-2-bite.png');
+  let r = await rodState();
+  const need = (r && r.need) || 6;
+  for (let i = 0; i < Math.ceil(need / 2); i++) { pondWin.webContents.send('debug:fishclick'); await wait(90); }
+  await save(pondWin, 'fish-3-fight.png');
+  for (let i = 0; i < 40; i++) { r = await rodState(); if (!r || r.phase !== 'fight') break; pondWin.webContents.send('debug:fishclick'); await wait(90); }
+  await wait(1300);
+  await save(pondWin, 'fish-4-card.png');
+  pondWin.webContents.send('debug:menu');
+  await wait(400);
+  await save(pondWin, 'menu.png');
   pondWin.webContents.send('debug:agents', []);
   if (flag('pond-only')) { quitting = true; return app.quit(); }
   game.catchFish('debug', 'legendary');
