@@ -10,7 +10,7 @@
  *   background(g,P)  静态背景（只画一次）
  *   surface(g,P)     画在鱼上方、水面范围内的静态层（可选：水面反光、池沿投在水里的影子）
  *   top(g,P)         画在最上层的静态层（可选：压在水边的石头、玻璃高光、石灯笼）
- *   pads(P)          漂浮物（睡莲、鸡蛋花、柚子、浮蜡烛……）
+ *   pads(P)          水面漂浮物（可选；现在的风格都不放，水面保持干净）
  *   under/over(ctx,P,t)  每帧动画（可选，务必保持轻量）
  * P 是鱼塘几何与工具：W H S RD cx cy rx ry R(th) point(th,d) path ring(off) rnd(seed) sprite(w,h,fn) cache
  *
@@ -358,209 +358,7 @@
     }
   }
 
-  // ───────────── 漂浮物 ─────────────
-  function placePads(P, spots, make) {
-    const rnd = P.rnd(3);
-    return spots.map(([th, d, k], i) => {
-      const p = P.point(th, d);
-      const { c, size } = make(i, 12 * P.S * k, rnd);
-      return { c, size, x: p.x, y: p.y, ph: rnd() * TAU };
-    });
-  }
-
-  /** 写实睡莲叶：透视压扁、放射叶脉、翘起的亮边、背光侧偏暗、水面投影、小水珠 */
-  function lilyLeaf(P, r, o) {
-    const S = P.S, pad = 5 * S, size = (r + pad) * 2;
-    const c = P.sprite(size, size, (g) => {
-      g.translate(size / 2, size / 2);
-      const rot = o.rot || 0, notch = o.notch || 0.17, sq = o.sq || 0.78, ph = o.ph || 0;
-      const leaf = new Path2D();
-      leaf.moveTo(r * 0.06 * Math.cos(rot), r * 0.06 * Math.sin(rot) * sq);
-      for (let k = 0; k <= 64; k++) {
-        const a = rot + notch + (TAU - 2 * notch) * k / 64;
-        const rr = r * (1 + 0.025 * Math.sin(a * 6 + ph) + 0.015 * Math.sin(a * 13 + ph * 2));
-        leaf.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * sq);
-      }
-      leaf.closePath();
-      g.save(); g.filter = `blur(${dpx(P, 1.5)}px)`; g.translate(1.8 * S, 2.6 * S); g.fillStyle = o.shadow || 'rgba(0,22,18,0.5)'; g.fill(leaf); g.restore();
-      const rg = g.createRadialGradient(-r * 0.15, -r * 0.2 * sq, r * 0.04, 0, 0, r * 1.05);
-      rg.addColorStop(0, o.c1); rg.addColorStop(0.62, o.c2); rg.addColorStop(1, o.c3);
-      g.fillStyle = rg; g.fill(leaf);
-      g.save(); g.clip(leaf);
-      g.strokeStyle = o.vein || 'rgba(225,255,190,0.17)'; g.lineWidth = 0.55 * S; g.beginPath();
-      for (let k = 0; k < 20; k++) { const a = rot + notch + (TAU - 2 * notch) * (k + 0.5) / 20; g.moveTo(0, 0); g.quadraticCurveTo(Math.cos(a + 0.06) * r * 0.5, Math.sin(a + 0.06) * r * 0.5 * sq, Math.cos(a) * r, Math.sin(a) * r * sq); }
-      g.stroke();
-      const sg = g.createLinearGradient(-r, -r * sq, r, r * sq);
-      sg.addColorStop(0, 'rgba(255,255,240,0.14)'); sg.addColorStop(0.5, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,0,0,0.25)');
-      g.fillStyle = sg; g.fill(leaf);
-      g.lineWidth = 2.6 * S; g.strokeStyle = o.rim || 'rgba(200,235,150,0.4)'; g.stroke(leaf);
-      g.restore();
-      g.lineWidth = 0.6 * S; g.strokeStyle = o.edge || 'rgba(8,35,18,0.55)'; g.stroke(leaf);
-      const rd = P.rnd(Math.round((o.ph || 1) * 1000));
-      for (let k = 0; k < (o.drops || 0); k++) {
-        const a = rd() * TAU, d = r * (0.25 + rd() * 0.5), x = Math.cos(a) * d, y = Math.sin(a) * d * sq, dr = (0.8 + rd() * 0.9) * S;
-        g.fillStyle = 'rgba(0,40,20,0.3)'; g.beginPath(); g.arc(x + dr * 0.3, y + dr * 0.35, dr, 0, TAU); g.fill();
-        g.fillStyle = 'rgba(230,255,235,0.35)'; g.beginPath(); g.arc(x, y, dr, 0, TAU); g.fill();
-        g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(x - dr * 0.35, y - dr * 0.35, dr * 0.32, 0, TAU); g.fill();
-      }
-      if (o.flower) o.flower(g);
-    });
-    return { c, size };
-  }
-
-  /** 睡莲（俯视）：三层花瓣，每片花瓣都在下层上投一点影，中间一圈花蕊 */
-  function lilyFlower(g, P, R, o) {
-    const S = P.S;
-    g.save();
-    if (o.at) g.translate(o.at[0], o.at[1]);
-    g.scale(1, o.sq || 0.82);
-    g.save(); g.filter = `blur(${dpx(P, 2)}px)`; g.fillStyle = 'rgba(0,20,15,0.35)'; g.beginPath(); g.arc(1.5 * S, 3 * S, R * 0.95, 0, TAU); g.fill(); g.restore();
-    const shade = o.shade || 'rgba(110,40,60,0.32)';
-    const petal = (len, wid, ang) => {
-      g.save(); g.rotate(ang);
-      g.shadowColor = shade; g.shadowBlur = dpx(P, 1.6); g.shadowOffsetY = dpx(P, 0.6);
-      g.beginPath(); g.moveTo(0, 0);
-      g.bezierCurveTo(len * 0.25, -wid, len * 0.72, -wid * 0.95, len, 0);
-      g.bezierCurveTo(len * 0.72, wid * 0.95, len * 0.25, wid, 0, 0); g.closePath();
-      const pg = g.createLinearGradient(0, 0, len, 0);
-      pg.addColorStop(0, o.base); pg.addColorStop(0.55, o.mid || o.base); pg.addColorStop(1, o.tip);
-      g.fillStyle = pg; g.fill();
-      g.shadowColor = 'transparent';
-      g.strokeStyle = o.line || 'rgba(170,70,100,0.22)'; g.lineWidth = 0.4 * S; g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.moveTo(len * 0.12, 0); g.lineTo(len * 0.86, 0); g.stroke();
-      g.restore();
-    };
-    const n0 = o.n || 10, rot = o.rot || 0;
-    for (let k = 0; k < n0; k++) petal(R, R * 0.27, rot + k / n0 * TAU);
-    for (let k = 0; k < n0 - 2; k++) petal(R * 0.76, R * 0.25, rot + (k + 0.5) / (n0 - 2) * TAU + 0.1);
-    for (let k = 0; k < 6; k++) petal(R * 0.5, R * 0.22, rot + (k + 0.3) / 6 * TAU);
-    for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; g.fillStyle = k % 2 ? '#ffd24a' : '#f5b81f'; g.beginPath(); g.ellipse(Math.cos(a) * R * 0.17, Math.sin(a) * R * 0.17, R * 0.07, R * 0.04, a, 0, TAU); g.fill(); }
-    const cg = g.createRadialGradient(-R * 0.03, -R * 0.03, 0, 0, 0, R * 0.13);
-    cg.addColorStop(0, '#fff2a8'); cg.addColorStop(1, o.center || '#e0a51c');
-    g.fillStyle = cg; g.beginPath(); g.arc(0, 0, R * 0.13, 0, TAU); g.fill();
-    g.restore();
-  }
-
-  /** 鸡蛋花：五片旋叠的花瓣，中心渐变成黄色 */
-  function plumeria(P, R, rot) {
-    const S = P.S, size = R * 2.6 + 8 * S;
-    return { size, c: P.sprite(size, size, (g) => {
-      g.translate(size / 2, size / 2); g.scale(1, 0.82);
-      const shape = (k) => {
-        const p = new Path2D(), q = new Path2D();
-        q.moveTo(0, 0);
-        q.bezierCurveTo(R * 0.12, -R * 0.3, R * 0.7, -R * 0.62, R * 0.98, -R * 0.22);
-        q.bezierCurveTo(R * 1.1, R * 0.12, R * 0.72, R * 0.34, R * 0.42, R * 0.22);
-        q.bezierCurveTo(R * 0.22, R * 0.14, R * 0.06, R * 0.05, 0, 0);
-        p.addPath(q, new DOMMatrix().rotate((rot + k * TAU / 5) * 180 / Math.PI));
-        return p;
-      };
-      g.save(); g.filter = `blur(${dpx(P, 2)}px)`; g.fillStyle = 'rgba(0,40,50,0.32)'; g.translate(2 * S, 3.2 * S);
-      for (let k = 0; k < 5; k++) g.fill(shape(k));
-      g.restore();
-      const pg = g.createRadialGradient(0, 0, 0, 0, 0, R);
-      pg.addColorStop(0, '#f2a91d'); pg.addColorStop(0.28, '#f9d978'); pg.addColorStop(0.5, '#fff6e2'); pg.addColorStop(1, '#ffffff');
-      for (let k = 0; k < 5; k++) {
-        g.save(); g.shadowColor = 'rgba(120,95,50,0.38)'; g.shadowBlur = dpx(P, 1.6); g.shadowOffsetX = dpx(P, 0.5); g.shadowOffsetY = dpx(P, 0.7);
-        g.fillStyle = pg; g.fill(shape(k)); g.restore();
-        g.strokeStyle = 'rgba(190,170,130,0.35)'; g.lineWidth = 0.45 * S; g.stroke(shape(k));
-      }
-      g.fillStyle = 'rgba(214,140,20,0.8)'; g.beginPath(); g.arc(0, 0, R * 0.07, 0, TAU); g.fill();
-    }) };
-  }
-
-  /** 柚子：半浮在水里，下半截被水染色，果皮上细小的油胞 */
-  function yuzu(P, r, seed, water) {
-    const S = P.S, size = r * 2.8 + 8 * S;
-    return { size, c: P.sprite(size, size, (g) => {
-      g.translate(size / 2, size / 2);
-      const rd = P.rnd(seed);
-      g.save(); g.filter = `blur(${dpx(P, 2.2)}px)`; g.fillStyle = 'rgba(30,40,20,0.35)'; g.beginPath(); g.ellipse(r * 0.45, r * 0.75, r * 1.05, r * 0.5, 0, 0, TAU); g.fill(); g.restore();
-      g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 0.9 * S; g.beginPath(); g.ellipse(0, r * 0.42, r * 1.3, r * 0.46, 0, 0, TAU); g.stroke();
-      const body = new Path2D(); body.arc(0, 0, r, 0, TAU);
-      const rg = g.createRadialGradient(-r * 0.35, -r * 0.42, r * 0.05, 0, 0, r);
-      rg.addColorStop(0, '#fff3a8'); rg.addColorStop(0.35, '#f8c935'); rg.addColorStop(0.8, '#e49b16'); rg.addColorStop(1, '#b56c0b');
-      g.fillStyle = rg; g.fill(body);
-      g.save(); g.clip(body);
-      speckle(g, rd, 160, [-r, -r, r, r], ['rgba(150,90,0,0.2)', 'rgba(255,250,210,0.22)'], 0.25 * S, 0.5 * S);
-      const lg = g.createLinearGradient(0, r * 0.1, 0, r);
-      lg.addColorStop(0, rgba(water, 0)); lg.addColorStop(0.35, rgba(water, 0.45)); lg.addColorStop(1, rgba(water, 0.7));
-      g.fillStyle = lg; g.fillRect(-r, -r, r * 2, r * 2);
-      g.restore();
-      g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 0.8 * S; g.beginPath(); g.ellipse(0, r * 0.32, r * 0.95, r * 0.28, 0, 0.1, Math.PI - 0.1); g.stroke();
-      g.save(); g.filter = `blur(${dpx(P, 0.6)}px)`; g.fillStyle = 'rgba(255,255,255,0.78)'; g.beginPath(); g.ellipse(-r * 0.38, -r * 0.45, r * 0.24, r * 0.13, -0.6, 0, TAU); g.fill(); g.restore();
-      g.fillStyle = '#5b6b23'; g.beginPath(); g.arc(r * 0.12, -r * 0.6, r * 0.1, 0, TAU); g.fill();
-      g.fillStyle = '#5f8f2e'; g.beginPath(); g.ellipse(r * 0.42, -r * 0.78, r * 0.36, r * 0.14, -0.5, 0, TAU); g.fill();
-      g.strokeStyle = 'rgba(30,60,10,0.5)'; g.lineWidth = 0.5 * S; g.beginPath(); g.moveTo(r * 0.14, -r * 0.62); g.lineTo(r * 0.7, -r * 0.92); g.stroke();
-    }) };
-  }
-
-  /** 浮蜡烛：铝杯 + 奶白蜡面 + 小火苗 + 水面上的暖光 */
-  function floatCandle(P, r) {
-    const S = P.S, size = r * 7;
-    return { size, c: P.sprite(size, size, (g) => {
-      g.translate(size / 2, size / 2 + r * 0.6);
-      const glow = g.createRadialGradient(0, 0, 0, 0, 0, r * 3.3);
-      glow.addColorStop(0, 'rgba(255,190,100,0.45)'); glow.addColorStop(0.4, 'rgba(255,160,70,0.14)'); glow.addColorStop(1, 'rgba(255,150,60,0)');
-      g.save(); g.scale(1, 0.62); g.fillStyle = glow; g.beginPath(); g.arc(0, 0, r * 3.3, 0, TAU); g.fill(); g.restore();
-      const h = r * 0.38, sq = 0.55;
-      const cup = g.createLinearGradient(-r, 0, r, 0);
-      cup.addColorStop(0, '#6d6d70'); cup.addColorStop(0.3, '#e9e9ea'); cup.addColorStop(0.55, '#a9a9ad'); cup.addColorStop(1, '#4a4a4e');
-      g.fillStyle = cup; g.beginPath(); g.ellipse(0, h, r, r * sq, 0, 0, Math.PI); g.lineTo(-r, 0); g.ellipse(0, 0, r, r * sq, 0, Math.PI, 0, true); g.closePath(); g.fill();
-      g.fillStyle = '#c9c9cc'; g.beginPath(); g.ellipse(0, 0, r, r * sq, 0, 0, TAU); g.fill();
-      const wax = g.createRadialGradient(-r * 0.2, -r * 0.1, 0, 0, 0, r * 0.92);
-      wax.addColorStop(0, '#fffaf0'); wax.addColorStop(0.7, '#f3ead6'); wax.addColorStop(1, '#d9cdb2');
-      g.fillStyle = wax; g.beginPath(); g.ellipse(0, r * 0.04, r * 0.88, r * sq * 0.86, 0, 0, TAU); g.fill();
-      g.fillStyle = 'rgba(255,200,120,0.35)'; g.beginPath(); g.ellipse(0, r * 0.02, r * 0.4, r * 0.2, 0, 0, TAU); g.fill();
-      g.strokeStyle = '#2b2420'; g.lineWidth = 0.7 * S; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -r * 0.2); g.stroke();
-      g.save(); g.shadowColor = 'rgba(255,170,60,0.9)'; g.shadowBlur = dpx(P, 5);
-      const fl = g.createRadialGradient(0, -r * 0.42, 0, 0, -r * 0.42, r * 0.6);
-      fl.addColorStop(0, '#ffffff'); fl.addColorStop(0.35, '#fff0b0'); fl.addColorStop(0.75, '#ffb347'); fl.addColorStop(1, 'rgba(255,120,30,0.6)');
-      g.fillStyle = fl; g.beginPath(); g.moveTo(0, -r * 1.15);
-      g.bezierCurveTo(r * 0.3, -r * 0.6, r * 0.26, -r * 0.16, 0, -r * 0.14);
-      g.bezierCurveTo(-r * 0.26, -r * 0.16, -r * 0.3, -r * 0.6, 0, -r * 1.15); g.fill();
-      g.restore();
-    }) };
-  }
-
-  /** 荷叶：大、偏蓝绿、边缘起伏，中间下凹，叶面上滚着水珠 */
-  function lotusLeaf(P, r, o) {
-    const S = P.S, size = r * 2 + 10 * S;
-    return { size, c: P.sprite(size, size, (g) => {
-      g.translate(size / 2, size / 2);
-      const sq = 0.74, ph = o.ph || 0;
-      const leaf = new Path2D();
-      for (let k = 0; k <= 72; k++) { const a = k / 72 * TAU, rr = r * (1 + 0.05 * Math.sin(a * 7 + ph) + 0.025 * Math.sin(a * 15 + ph)); k ? leaf.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * sq) : leaf.moveTo(Math.cos(a) * rr, Math.sin(a) * rr * sq); }
-      leaf.closePath();
-      g.save(); g.filter = `blur(${dpx(P, 2.2)}px)`; g.translate(2.4 * S, 3.4 * S); g.fillStyle = 'rgba(0,15,10,0.55)'; g.fill(leaf); g.restore();
-      const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
-      rg.addColorStop(0, '#9fbf6a'); rg.addColorStop(0.18, '#5f9150'); rg.addColorStop(0.7, '#3f7a4f'); rg.addColorStop(1, '#2f6448');
-      g.fillStyle = rg; g.fill(leaf);
-      g.save(); g.clip(leaf);
-      g.strokeStyle = 'rgba(210,235,170,0.28)'; g.lineWidth = 0.7 * S; g.beginPath();
-      for (let k = 0; k < 18; k++) { const a = k / 18 * TAU + ph; g.moveTo(0, 0); g.lineTo(Math.cos(a) * r, Math.sin(a) * r * sq); }
-      g.stroke();
-      const cup = g.createRadialGradient(0, 0, r * 0.1, 0, 0, r);
-      cup.addColorStop(0, 'rgba(0,30,10,0.25)'); cup.addColorStop(0.6, 'rgba(0,0,0,0)'); cup.addColorStop(0.92, 'rgba(220,240,200,0.18)'); cup.addColorStop(1, 'rgba(0,0,0,0.25)');
-      g.fillStyle = cup; g.fill(leaf);
-      const sg = g.createLinearGradient(-r, -r * sq, r, r * sq);
-      sg.addColorStop(0, 'rgba(230,245,255,0.22)'); sg.addColorStop(0.45, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,10,5,0.3)');
-      g.fillStyle = sg; g.fill(leaf);
-      g.restore();
-      g.strokeStyle = 'rgba(20,50,30,0.6)'; g.lineWidth = 0.6 * S; g.stroke(leaf);
-      g.fillStyle = '#b5c98a'; g.beginPath(); g.ellipse(0, 0, r * 0.07, r * 0.05, 0, 0, TAU); g.fill();
-      const rd = P.rnd(Math.round(ph * 997) + 3);
-      for (let k = 0; k < (o.drops || 0); k++) {
-        const a = rd() * TAU, d = r * (0.15 + rd() * 0.45), x = Math.cos(a) * d, y = Math.sin(a) * d * sq, dr = (1 + rd() * 1.3) * S;
-        g.fillStyle = 'rgba(10,40,25,0.35)'; g.beginPath(); g.ellipse(x + dr * 0.3, y + dr * 0.4, dr, dr * 0.9, 0, 0, TAU); g.fill();
-        const dg = g.createRadialGradient(x - dr * 0.3, y - dr * 0.3, 0, x, y, dr);
-        dg.addColorStop(0, 'rgba(255,255,255,0.95)'); dg.addColorStop(0.35, 'rgba(225,245,235,0.45)'); dg.addColorStop(1, 'rgba(180,220,200,0.25)');
-        g.fillStyle = dg; g.beginPath(); g.ellipse(x, y, dr, dr * 0.9, 0, 0, TAU); g.fill();
-      }
-    }) };
-  }
-
-  /** 光点精灵（萤火虫、烛光闪烁） */
+  /** 光点精灵（萤火虫、灯火） */
   function glowDot(P, r, color) {
     return P.sprite(r * 2, r * 2, (g) => {
       const rg = g.createRadialGradient(r, r, 0, r, r, r);
@@ -886,7 +684,7 @@
   const THEMES = [
     // 1 ─ 白玉理石池
     {
-      id: 'marble', swatch: ['#f3f1ec', '#1fa5b8'], name: '白玉理石池', tags: ['3D', '高级'], desc: '雪白大理石池沿嵌一圈金线，水底焦散粼粼，漂着几朵鸡蛋花',
+      id: 'marble', swatch: ['#f3f1ec', '#1fa5b8'], name: '白玉理石池', tags: ['3D', '高级'], desc: '雪白大理石池沿嵌一圈金线，碧水清透，水底焦散粼粼',
       shape: squircle(2.5), margin: [26, 16, 50],
       fish: REAL,
       shadow: { color: 'rgba(0,55,65,0.2)', off: 2.2 }, ripple: '255,255,255',
@@ -917,14 +715,11 @@
         });
       },
       surface(g, P) { waterSurface(g, P, waterPath(P, 7 * P.S), { fresnel: 0.16, glint: 0.1 }); },
-      pads(P) {
-        return placePads(P, [[-2.55, 0.62, 1.3], [0.55, 0.7, 1.1], [2.35, 0.64, 0.95]], (i, r) => plumeria(P, r, [0.3, 1.4, 2.6][i]));
-      },
     },
 
     // 2 ─ 锦鲤石池
     {
-      id: 'koi', swatch: ['#6f9a48', '#1a4d40'], name: '锦鲤石池', tags: ['3D', '写实'], desc: '一整块草皮托起的庭院水池，天然石块围岸，卵石池底清晰可见，睡莲静静开着',
+      id: 'koi', swatch: ['#6f9a48', '#1a4d40'], name: '锦鲤石池', tags: ['3D', '写实'], desc: '一整块草皮托起的庭院水池，天然石块围岸，卵石池底清晰可见',
       shape: organic, margin: [32, 20, 44],
       fish: REAL,
       shadow: { color: 'rgba(0,25,20,0.3)', off: 2 }, ripple: '225,245,240',
@@ -946,18 +741,11 @@
         drawStones(g, P, stones, { tones: ['#9d9a90', '#8b8a84', '#a8a294', '#7d7b74', '#b3ada0'], side: '#5d5a52', lo: '#3c3a35', moss: ['rgba(96,140,60,0.75)', 'rgba(140,180,80,0.7)'], mossy: 0.4 });
         grassClumps(g, P, P.rnd(203), 9, ['#4f8a35', '#7fb84f', '#2f5f25'], 10);
       },
-      pads(P) {
-        return placePads(P, [[-2.5, 0.6, 1.75], [-0.4, 0.66, 1.35], [2.2, 0.6, 1.2], [0.95, 0.68, 0.95]], (i, r, rnd) =>
-          lilyLeaf(P, r, {
-            rot: rnd() * TAU, ph: rnd() * 10, c1: '#7fae4c', c2: '#4f8a39', c3: '#2f6427', drops: i === 1 ? 3 : 1,
-            flower: i === 0 ? (g) => lilyFlower(g, P, r * 0.62, { at: [r * 0.12, -r * 0.08], base: '#fff6f8', mid: '#ffd0dc', tip: '#f07ca0' }) : null,
-          }));
-      },
     },
 
-    // 3 ─ 青瓷荷花缸
+    // 3 ─ 青瓷大缸
     {
-      id: 'celadon', swatch: ['#b3d3c0', '#1c3d31'], name: '青瓷荷花缸', tags: ['3D', '国风'], desc: '粉青釉大缸，釉面开片温润如玉，缸里养着荷叶，还有一枝出水的粉荷',
+      id: 'celadon', swatch: ['#b3d3c0', '#1c3d31'], name: '青瓷大缸', tags: ['3D', '国风'], desc: '粉青釉大缸，釉面开片温润如玉，一缸深碧的静水',
       shape: ellipseShape, margin: [24, 16, 54],
       fish: REAL,
       shadow: { color: 'rgba(0,20,15,0.3)', off: 1.6 }, ripple: '225,240,232',
@@ -988,36 +776,11 @@
         });
       },
       surface(g, P) { waterSurface(g, P, waterPath(P, 10 * P.S), { fresnel: 0.2, sky: '225,240,235', tint: 'rgba(20,60,40,0.08)', rimShadow: { color: 'rgba(0,15,10,0.45)', blur: 7, dx: 3, dy: 5 } }); },
-      top(g, P) {
-        // 一枝出水的粉荷（茎从水里伸出来，花朵高出水面）
-        const S = P.S, p = P.point(-0.72, 0.66), x = p.x, y = p.y;
-        g.save(); g.filter = `blur(${dpx(P, 3)}px)`; g.fillStyle = 'rgba(0,15,10,0.35)'; g.beginPath(); g.ellipse(x + 16 * S, y + 6 * S, 12 * S, 4 * S, 0.2, 0, TAU); g.fill(); g.restore();
-        g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 0.8 * S; g.beginPath(); g.ellipse(x, y, 4 * S, 1.4 * S, 0, 0, TAU); g.stroke();
-        const sg = g.createLinearGradient(x - 2 * S, 0, x + 2 * S, 0); sg.addColorStop(0, '#7f9a4e'); sg.addColorStop(1, '#4e6b2c');
-        g.strokeStyle = sg; g.lineWidth = 2 * S; g.lineCap = 'round';
-        g.lineWidth = 2.4 * S; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 2.5 * S, y - 18 * S, x - 1 * S, y - 34 * S); g.stroke();
-        const fx = x - 1 * S, fy = y - 40 * S, R = 15 * S;
-        const pet = (ang, len, wid, c0, c1) => {
-          g.save(); g.translate(fx, fy + 4 * S); g.rotate(ang);
-          const pg = g.createLinearGradient(0, 0, 0, -len); pg.addColorStop(0, c0); pg.addColorStop(1, c1);
-          g.fillStyle = pg; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(wid, -len * 0.3, wid * 0.8, -len * 0.85, 0, -len); g.bezierCurveTo(-wid * 0.8, -len * 0.85, -wid, -len * 0.3, 0, 0); g.fill();
-          g.strokeStyle = 'rgba(160,50,90,0.25)'; g.lineWidth = 0.5 * S; g.stroke();
-          g.restore();
-        };
-        for (const a of [-1.15, 1.15]) pet(a, R * 1.05, R * 0.42, '#fde3ea', '#f07aa0');
-        for (const a of [-0.65, 0.65]) pet(a, R * 1.2, R * 0.45, '#ffeef2', '#ec6f97');
-        pet(-0.2, R * 1.25, R * 0.42, '#fff3f6', '#f287ab'); pet(0.25, R * 1.25, R * 0.42, '#fff0f4', '#ee7aa2');
-        g.fillStyle = '#f7d85a'; g.beginPath(); g.ellipse(fx, fy - 1 * S, 3.2 * S, 1.6 * S, 0, 0, TAU); g.fill();
-        pet(0, R * 0.9, R * 0.38, '#fff6f8', '#f49cb8');
-      },
-      pads(P) {
-        return placePads(P, [[-2.55, 0.6, 2.4], [0.6, 0.62, 1.9], [2.45, 0.66, 1.4]], (i, r, rnd) => lotusLeaf(P, r, { ph: rnd() * 6, drops: [3, 2, 1][i] }));
-      },
     },
 
     // 4 ─ 桧木汤桶
     {
-      id: 'hinoki', swatch: ['#e2c08e', '#4ba39a'], name: '桧木汤桶', tags: ['3D', '和风'], desc: '桧木箍桶配黄铜桶箍，木纹温润，清水见底，水面漂着几颗柚子',
+      id: 'hinoki', swatch: ['#e2c08e', '#4ba39a'], name: '桧木汤桶', tags: ['3D', '和风'], desc: '桧木箍桶配黄铜桶箍，木纹温润，清水见底',
       shape: ellipseShape, margin: [24, 14, 56],
       fish: REAL,
       shadow: { color: 'rgba(60,40,10,0.22)', off: 2.2 }, ripple: '255,252,240',
@@ -1081,14 +844,11 @@
         });
       },
       surface(g, P) { waterSurface(g, P, waterPath(P, 9 * P.S), { fresnel: 0.22, sky: '255,250,240', rimShadow: { color: 'rgba(50,30,10,0.35)', blur: 6, dx: 3, dy: 4 } }); },
-      pads(P) {
-        return placePads(P, [[-2.45, 0.62, 1.05], [-2.0, 0.4, 0.9], [0.7, 0.62, 0.95], [2.45, 0.6, 0.85]], (i, r) => yuzu(P, r, 410 + i, '#5ea79a'));
-      },
     },
 
-    // 5 ─ 玻璃鱼缸（3D）——保留原样
+    // 5 ─ 玻璃鱼缸（3D）
     {
-      id: 'bowl', swatch: ['#e6f8fc', '#58bfd8'], name: '玻璃鱼缸', tags: ['3D', '鱼缸'], desc: '透明圆鱼缸，能看到缸壁里的水和彩色砂石，还有一只小黄鸭',
+      id: 'bowl', swatch: ['#e6f8fc', '#58bfd8'], name: '玻璃鱼缸', tags: ['3D', '鱼缸'], desc: '透明圆鱼缸，能看到缸壁里的水和彩色砂石',
       shape: ellipseShape, margin: [20, 8, 46],
       fish: { palette: 'cute', outline: 0.8, eyes: 'cute', blush: true, mouth: true, gloss: true },
       shadow: { color: 'rgba(20,90,110,0.18)', off: 1.2 }, ripple: '255,255,255',
@@ -1150,22 +910,6 @@
         }
         ctx.globalAlpha = 1;
       },
-      pads(P) {
-        const S = P.S;
-        return placePads(P, [[-2.2, 0.62, 1]], () => {
-          const size = 30 * S;
-          return { size, c: P.sprite(size, size, (g) => {
-            g.translate(size / 2, size / 2);
-            g.fillStyle = 'rgba(0,60,80,0.18)'; g.beginPath(); g.ellipse(2 * S, 3 * S, 10 * S, 8 * S, 0, 0, TAU); g.fill();
-            g.fillStyle = '#ffd84d'; g.strokeStyle = '#e0a800'; g.lineWidth = 1.5 * S;
-            g.beginPath(); g.ellipse(0, 1 * S, 10 * S, 7.5 * S, 0, 0, TAU); g.fill(); g.stroke();
-            g.beginPath(); g.arc(5 * S, -3 * S, 5 * S, 0, TAU); g.fill(); g.stroke();
-            g.fillStyle = '#ff8c2a'; g.beginPath(); g.ellipse(10.5 * S, -3 * S, 2.6 * S, 1.6 * S, 0, 0, TAU); g.fill();
-            g.fillStyle = '#26262e'; g.beginPath(); g.arc(6.5 * S, -5 * S, 1 * S, 0, TAU); g.fill(); g.beginPath(); g.arc(6.5 * S, -1 * S, 1 * S, 0, TAU); g.fill();
-            g.fillStyle = 'rgba(255,255,255,0.6)'; g.beginPath(); g.ellipse(-4 * S, -2 * S, 3.5 * S, 1.5 * S, -0.4, 0, TAU); g.fill();
-          }) };
-        });
-      },
     },
 
     // 6 ─ 珊瑚礁海缸
@@ -1217,12 +961,11 @@
         g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2.5 * S;
         g.beginPath(); g.moveTo(P.cx - P.rx * 0.55, P.cy - P.ry + 3 * S); g.lineTo(P.cx - P.rx * 0.2, P.cy - P.ry + 3 * S); g.stroke();
       },
-      pads() { return []; },
     },
 
     // 7 ─ 黑金镜池
     {
-      id: 'obsidian', swatch: ['#23262c', '#d8b46a'], name: '黑金镜池', tags: ['3D', '高级'], desc: '抛光黑色花岗岩配一圈细金边，水面像一面暗镜，几盏浮蜡烛映着暖光',
+      id: 'obsidian', swatch: ['#23262c', '#d8b46a'], name: '黑金镜池', tags: ['3D', '高级'], desc: '抛光黑色花岗岩配一圈细金边，水面像一面暗镜，倒映着金边',
       shape: squircle(3.4), margin: [24, 14, 44],
       fish: Object.assign({}, REAL, { outline: 0.25 }),
       shadow: { color: 'rgba(0,0,0,0.35)', off: 1.4 }, ripple: '220,200,160',
@@ -1259,21 +1002,6 @@
       },
       surface(g, P) {
         waterSurface(g, P, waterPath(P, 4 * P.S), { fresnel: 0.16, sky: '170,185,200', glint: 0.08, rimShadow: { color: 'rgba(0,0,0,0.5)', blur: 6, dx: 2.5, dy: 3.5 } });
-      },
-      pads(P) {
-        return placePads(P, [[-2.45, 0.58, 0.72], [0.5, 0.64, 0.64], [2.5, 0.6, 0.6]], (i, r) => floatCandle(P, r));
-      },
-      over(ctx, P, t) {
-        if (!P.cache.flame) P.cache.flame = glowDot(P, 16 * P.S, (a) => `rgba(255,180,90,${a * 0.5})`);
-        if (!P.cache.spots) P.cache.spots = [[-2.45, 0.58, 0.72], [0.5, 0.64, 0.64], [2.5, 0.6, 0.6]].map(([th, d, k]) => { const p = P.point(th, d); return { x: p.x, y: p.y - 12 * P.S * k * 0.1, k }; });
-        const c = P.cache.flame;
-        ctx.globalCompositeOperation = 'lighter';
-        P.cache.spots.forEach((s, i) => {
-          const sz = 32 * P.S * s.k * 1.6;
-          ctx.globalAlpha = 0.55 + 0.25 * Math.sin(t * 7.3 + i * 2) * Math.sin(t * 3.1 + i);
-          ctx.drawImage(c, s.x - sz / 2, s.y - sz / 2, sz, sz);
-        });
-        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       },
     },
 
@@ -1321,13 +1049,6 @@
         wg.addColorStop(0, 'rgba(255,170,80,0.22)'); wg.addColorStop(0.5, 'rgba(255,150,60,0.06)'); wg.addColorStop(1, 'rgba(255,150,60,0)');
         g.fillStyle = wg; g.fillRect(0, 0, P.W, P.H); g.restore();
         stoneLantern(g, P, lp.x, lp.y, 70 * S);
-      },
-      pads(P) {
-        return placePads(P, [[-2.55, 0.6, 1.35], [2.3, 0.6, 1.05], [0.95, 0.66, 0.8]], (i, r, rnd) =>
-          lilyLeaf(P, r, {
-            rot: rnd() * TAU, ph: rnd() * 10, c1: '#3f6a4c', c2: '#24473a', c3: '#142c24', rim: 'rgba(140,180,200,0.28)', vein: 'rgba(170,210,230,0.12)', shadow: 'rgba(0,0,0,0.5)',
-            flower: i === 0 ? (g) => lilyFlower(g, P, r * 0.6, { at: [r * 0.1, -r * 0.06], base: '#ffffff', mid: '#f4f6ff', tip: '#cfd8f0', shade: 'rgba(40,50,90,0.4)', line: 'rgba(90,100,150,0.25)' }) : null,
-          }));
       },
       over(ctx, P, t) {
         const S = P.S;
