@@ -85,6 +85,20 @@ console.log('✓ 钩子脚本：只记录动作摘要（命令描述 / 文件名
   assert.strictEqual(s2.state, 'working');
   console.log('✓ 状态：Stop → 做完啦；另一个会话 → 干活中');
 
+  // 跑长命令 / 长时间思考时会话记录一时不写，但钩子知道这一轮还没做完 → 算在干活（攒金币）
+  const busy = (now, sid) => tracker.busySessions(now).some((b) => b.session === sid);
+  assert(busy(Date.now(), 'sess-2'), '收到任务、还没做完 → 算干活');
+  assert(!busy(Date.now(), 'sess-1'), '做完了 → 不算干活');
+  const t0 = Date.now();
+  tracker.apply({ t: t0, src: 'claude', session: 'sess-3', event: 'PreToolUse', tool: 'Bash', detail: 'Long build' });
+  assert(busy(t0 + 30 * 60e3, 'sess-3'), '一条命令跑了 30 分钟还算干活');
+  assert(!busy(t0 + 3 * 3600e3, 'sess-3'), '超过 2 小时没动静就不算了');
+  tracker.apply({ t: t0, src: 'claude', session: 'sess-3', event: 'PostToolUse', tool: 'Bash' });
+  assert(busy(t0 + 5 * 60e3, 'sess-3'), '命令跑完、在思考 → 算干活');
+  assert(!busy(t0 + 11 * 60e3, 'sess-3'), '10 分钟没有任何动静 → 不算（防止会话异常退出后一直算）');
+  tracker.sessions.delete('claude:sess-3');
+  console.log('✓ 干活判断：跑长命令、长时间思考时也算在干活');
+
   fire({ ...base, hook_event_name: 'Notification', message: 'Claude is waiting for your input', notification_type: 'idle_prompt' });
   fire({ session_id: 'sess-2', cwd: 'C:\\git\\other', hook_event_name: 'SessionEnd' });
   await tracker.readNew();

@@ -70,6 +70,7 @@ function init() {
   names = new SessionNames();
   names.on('change', () => { relabel(lastActivity); emitSessions(); });
   monitor.on('status', (s) => {
+    mergeHookBusy(s);
     relabel(s);
     game.onMonitorStatus(s);
     lastActivity = s;
@@ -442,6 +443,24 @@ ipcMain.on('agent:dismiss', (_e, id) => {
   if (agents) agents.dismiss(id);
   emitSessions(true);
 });
+
+/**
+ * 会话记录文件只在每一步结束时才写：Claude 跑长命令、长时间思考的时候，文件一时没动静会被误判成"休息中"。
+ * 装了钩子的话，钩子知道这一轮任务还没结束（收到任务、还没做完），把这些会话也算成正在干活。
+ */
+function mergeHookBusy(s) {
+  if (!agents || !s || !s.sources) return;
+  for (const b of agents.busySessions()) {
+    const src = s.sources[b.src];
+    if (!src || !src.enabled) continue;
+    if (src.list.some((it) => it.session === b.session)) continue;
+    src.list.push({ session: b.session, label: null, file: null, viaHook: true });
+    src.active++;
+    src.last = Math.max(src.last || 0, Date.now());
+  }
+  s.sessions = Object.values(s.sources).reduce((a, x) => a + (x.enabled ? x.active : 0), 0);
+  s.active = s.sessions > 0;
+}
 
 /** 文件活动里的会话换上真正的名字：会话标题 > 项目目录名 > 从文件夹名猜的 */
 function relabel(s) {

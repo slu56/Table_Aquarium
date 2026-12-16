@@ -135,6 +135,10 @@ function describe(tool, detail) {
 
 const PRIORITY = { needs_you: 0, error: 1, done: 2, waiting: 3, working: 4 };
 const EXPIRE_MS = { working: 15 * 60e3, done: 30 * 60e3, waiting: 30 * 60e3, error: 30 * 60e3, needs_you: 60 * 60e3 };
+// 判断"正在干活"：Claude 在一轮任务中间（收到任务后、做完之前）就算干活，哪怕会话记录一时没写入
+// （跑长命令、长时间思考时，Claude Code 要等这一步结束才写记录）。会话异常退出没发结束事件时，靠下面的时限兜底。
+const BUSY_IDLE_MS = 10 * 60e3;       // 没在跑工具：最后一个事件之后 10 分钟内算干活
+const BUSY_TOOL_MS = 2 * 3600e3;      // 正在跑工具（有 PreToolUse 还没等到 PostToolUse）：2 小时内都算
 
 class AgentStatus extends EventEmitter {
   constructor() {
@@ -218,11 +222,11 @@ class AgentStatus extends EventEmitter {
     let state = s.state, message = s.message;
     switch (ev.event) {
       case 'UserPromptSubmit':
-        state = 'working'; message = ''; s.action = '接到新任务'; break;
+        state = 'working'; message = ''; s.action = '接到新任务'; s.toolRunning = false; break;
       case 'PreToolUse':
-        state = 'working'; message = ''; s.action = describe(ev.tool, ev.detail); break;
+        state = 'working'; message = ''; s.action = describe(ev.tool, ev.detail); s.toolRunning = true; break;
       case 'PostToolUse': case 'SubagentStart':
-        state = 'working'; message = ''; break;
+        state = 'working'; message = ''; s.toolRunning = false; break;
       case 'PermissionRequest':
         state = 'needs_you'; message = ev.tool ? `想${describe(ev.tool, ev.detail)}` : '等你批准权限'; break;
       case 'Elicitation':
@@ -234,8 +238,8 @@ class AgentStatus extends EventEmitter {
         else if (ev.ntype === 'elicitation_dialog') { state = 'needs_you'; message = m || '需要你填写信息'; }
         break;
       }
-      case 'Stop': state = 'done'; message = ''; s.action = '做完啦'; break;
-      case 'StopFailure': state = 'error'; message = '出错停下了'; break;
+      case 'Stop': state = 'done'; message = ''; s.action = '做完啦'; s.toolRunning = false; break;
+      case 'StopFailure': state = 'error'; message = '出错停下了'; s.toolRunning = false; break;
       default: return false;
     }
     if (state !== s.state) { s.since = ev.t; s.ack = false; }
@@ -249,9 +253,21 @@ class AgentStatus extends EventEmitter {
     let changed = false;
     for (const [id, s] of this.sessions) {
       const ref = s.state === 'working' ? s.updatedAt : s.since;
-      if (!s.state || now - ref > (EXPIRE_MS[s.state] || 30 * 60e3)) { this.sessions.delete(id); changed = true; }
+      const limit = s.state === 'working' && s.toolRunning ? BUSY_TOOL_MS : (EXPIRE_MS[s.state] || 30 * 60e3);
+      if (!s.state || now - ref > limit) { this.sessions.delete(id); changed = true; }
     }
     if (changed || force) this.emitChange();
+  }
+
+  /** 按钩子判断现在正在干活的会话（一轮任务进行中），返回 [{ id, src, session, cwd }] */
+  busySessions(now = Date.now()) {
+    const out = [];
+    for (const s of this.sessions.values()) {
+      if (s.state !== 'working') continue;
+      if (now - s.updatedAt > (s.toolRunning ? BUSY_TOOL_MS : BUSY_IDLE_MS)) continue;
+      out.push({ id: s.id, src: s.src, session: s.id.slice(s.id.indexOf(':') + 1), cwd: s.cwd || '' });
+    }
+    return out;
   }
 
   /** 某个 Claude 会话当前的工作目录（来自钩子） */

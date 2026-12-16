@@ -1,7 +1,7 @@
 {
   "name": "desktop-fish-pond",
   "productName": "桌面鱼塘",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "桌面鱼塘：AI 在干活，你在摸鱼——检测到 Claude / Codex 工作时自动钓鱼，养进桌面小鱼塘。",
   "main": "src/main/main.js",
   "author": "slu56",
