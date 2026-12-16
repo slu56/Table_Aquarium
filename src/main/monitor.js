@@ -8,7 +8,7 @@
  *
  * 实现：fs.watch 递归监听（Windows 下是系统原生通知，几乎零开销）
  *      + 每 60 秒一次的兜底扫描（防止监听失效或漏事件）。
- * 只读取文件的修改时间，不读取任何会话内容。
+ * 这里只读取文件的修改时间；会话名字（标题 / 项目目录）由 session-names.js 单独读取。
  */
 const fs = require('fs');
 const fsp = fs.promises;
@@ -52,11 +52,15 @@ function builtinSources() {
   ];
 }
 
-/** 从会话文件路径猜一个可读的项目名（装了钩子以后会被钩子里的真实目录名覆盖） */
+/** 从会话文件路径猜一个临时的项目名（读到会话标题之前先用它；主目录里开的会话返回 null） */
 function guessProject(src, key) {
   const first = key.split('/')[0] || '';
-  if (src === 'claude') return first.replace(/^[a-zA-Z]--/, '').replace(/^Users-[^-]+-?/, '') || '主目录';
-  if (src === 'codex') return 'Codex';
+  if (src === 'claude') {
+    const home = HOME.replace(/[^a-zA-Z0-9]/g, '-');     // Claude 把目录里的非字母数字都换成 -
+    const rest = first.toLowerCase().startsWith(home.toLowerCase()) ? first.slice(home.length) : first.replace(/^[a-zA-Z]--/, '');
+    return rest.replace(/^-+/, '') || null;
+  }
+  if (src === 'codex') return null;
   return first || '自定义';
 }
 
@@ -181,7 +185,11 @@ class ActivityMonitor extends EventEmitter {
     const windowMs = Math.max(10, st.activeWindowSec || 60) * 1000;
     const now = Date.now();
     const sources = {};
-    for (const src of builtinSources()) sources[src.id] = { name: src.name, active: 0, last: 0, enabled: st.sources[src.id] !== false, found: fs.existsSync(src.dir), list: [] };
+    const dirs = {};
+    for (const src of builtinSources()) {
+      dirs[src.id] = src.dir;
+      sources[src.id] = { name: src.name, active: 0, last: 0, enabled: st.sources[src.id] !== false, found: fs.existsSync(src.dir), list: [] };
+    }
     if ((st.customDirs || []).some((d) => d && d.trim())) sources.custom = { name: '自定义', active: 0, last: 0, enabled: true, found: true, list: [] };
 
     for (const [k, mtime] of this.activity) {
@@ -192,7 +200,8 @@ class ActivityMonitor extends EventEmitter {
       if (now - mtime <= windowMs) {
         sources[id].active++;
         const key = k.slice(k.indexOf('|') + 1);
-        sources[id].list.push({ session: key.split('/').pop().replace(/\.jsonl$/, ''), label: guessProject(id, key) });
+        const file = dirs[id] ? path.join(dirs[id], key.endsWith('.jsonl') ? key : key + '.jsonl') : null;
+        sources[id].list.push({ session: key.split('/').pop().replace(/\.jsonl$/, ''), label: guessProject(id, key), file });
       }
     }
     const sessions = Object.values(sources).reduce((a, s) => a + (s.enabled ? s.active : 0), 0);

@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
+const { dirName } = require('./session-names');
 
 const HOOK_DIR = (process.env.FISHPOND_HOME || path.join(os.homedir(), '.desktop-fish-pond'));
 const HOOK_SCRIPT = path.join(HOOK_DIR, 'fishpond-hook.js');
@@ -212,8 +213,8 @@ class AgentStatus extends EventEmitter {
     const id = `${ev.src}:${ev.session}`;
     if (ev.event === 'SessionEnd') return this.sessions.delete(id);
     const s = this.sessions.get(id) || { id, src: ev.src, state: null, since: ev.t };
-    if (ev.cwd) { s.cwd = ev.cwd; s.project = path.basename(ev.cwd) || ev.cwd; }
-    if (s.project) this.known.set(id, { project: s.project });
+    if (ev.cwd) { s.cwd = ev.cwd; s.project = dirName(ev.cwd); }
+    if (s.cwd) this.known.set(id, { project: s.project, cwd: s.cwd });
     let state = s.state, message = s.message;
     switch (ev.event) {
       case 'UserPromptSubmit':
@@ -253,10 +254,10 @@ class AgentStatus extends EventEmitter {
     if (changed || force) this.emitChange();
   }
 
-  /** 某个 Claude 会话的项目名（来自钩子里的 cwd） */
-  projectOf(src, sessionId) {
+  /** 某个 Claude 会话当前的工作目录（来自钩子） */
+  cwdOf(src, sessionId) {
     const s = this.sessions.get(`${src}:${sessionId}`) || this.known.get(`${src}:${sessionId}`);
-    return s && s.project;
+    return s && s.cwd;
   }
 
   dismiss(id) {
@@ -272,7 +273,7 @@ class AgentStatus extends EventEmitter {
       .filter((s) => s.state && !s.ack)
       .sort((a, b) => PRIORITY[a.state] - PRIORITY[b.state] || b.since - a.since)
       .slice(0, 6)
-      .map(({ id, src, project, state, message, since, action, updatedAt }) => ({ id, src, project: project || '会话', state, message, since, action: action || '', updatedAt }));
+      .map(({ id, src, project, cwd, state, message, since, action, updatedAt }) => ({ id, src, project: project || 'Claude', cwd: cwd || '', state, message, since, action: action || '', updatedAt }));
   }
 
   emitChange() {

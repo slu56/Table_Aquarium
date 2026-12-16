@@ -252,6 +252,7 @@
   const AGENT_TEXT = { needs_you: '需要你', done: '做完啦 ✓', waiting: '等你回复', error: '出错了', working: '干活中' };
   const AGENT_COLOR = { needs_you: '#ff5d7a', done: '#3cc98a', waiting: '#5aa9ff', error: '#ff9f43', working: '#9ab3ba' };
   const SRC_NAME = { claude: 'Claude', codex: 'Codex' };
+  const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
   const FLOAT_SLOTS = [-0.75, -2.4, 0.55, 2.55, -1.57, 1.57];
   let sessions = new Map();   // 会话 id → { ag, actor | float, state, … }
 
@@ -411,19 +412,22 @@
     const hits = (y) => placed.some((r) => bx < r.x1 + 3 && bx + bw > r.x0 - 3 && y < r.y1 + 3 && y + bh > r.y0 - 3);
     if (hits(by)) for (const k of [-1, 1, -2, 2, -3, 3]) { const y = by + k * (bh + 4 * S); if (y >= TOP + 2 && y + bh <= H - 2 && !hits(y)) { by = y; break; } }
     placed.push({ x0: bx, x1: bx + bw, y0: by, y1: by + bh });
+    // 半透明气泡：能透过去看到下面的鱼；文字描一圈边，压在鱼身上也看得清
     const col = AGENT_COLOR[st] || '#9ab3ba';
     const plain = st === 'working' || st === 'waiting';
-    const fill = plain ? 'rgba(255,255,255,0.95)' : col;
-    roundRect(g, bx, by, bw, bh, bh / 2);
-    g.fillStyle = fill; g.fill();
-    g.lineWidth = 1.5 * S; g.strokeStyle = plain ? (st === 'waiting' ? '#a9cfff' : '#cfe3e6') : 'rgba(255,255,255,0.9)'; g.stroke();
+    const fill = plain ? 'rgba(255,255,255,0.55)' : hexA(col, 0.72);
     const px = Math.max(bx + 8 * S, Math.min(bx + bw - 8 * S, f.x));
-    g.beginPath();
+    roundRect(g, bx, by, bw, bh, bh / 2);
     if (below) { g.moveTo(px - 4 * S, by + 0.5); g.lineTo(px, by - 4 * S); g.lineTo(px + 4 * S, by + 0.5); }
     else { g.moveTo(px - 4 * S, by + bh - 0.5); g.lineTo(px, by + bh + 4 * S); g.lineTo(px + 4 * S, by + bh - 0.5); }
-    g.closePath(); g.fillStyle = fill; g.fill();
+    g.closePath();
+    g.fillStyle = fill; g.fill();                  // 气泡和小尖角一次填充，重叠处不会叠出一道深色
+    roundRect(g, bx, by, bw, bh, bh / 2);
+    g.lineWidth = 1.2 * S; g.strokeStyle = plain ? (st === 'waiting' ? 'rgba(169,207,255,0.7)' : 'rgba(207,227,230,0.7)') : 'rgba(255,255,255,0.55)'; g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.lineWidth = 3 * S; g.strokeStyle = plain ? 'rgba(255,255,255,0.8)' : hexA(col, 0.9);
+    g.strokeText(text, bx + bw / 2, by + bh / 2 + 0.5);
     g.fillStyle = plain ? (st === 'waiting' ? '#3d7fd6' : '#4f6f77') : '#ffffff';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
     g.restore();
     s.hitBubble = { x0: bx, x1: bx + bw, y0: by, y1: by + bh };
@@ -440,10 +444,12 @@
     const bx = Math.max(3, Math.min(W - bw - 3, f.x - bw / 2)), by = Math.min(H - bh - 3, f.y + f.L * 0.42 + 4 * S);
     if (placed.some((r) => bx < r.x1 && bx + bw > r.x0 && by < r.y1 && by + bh > r.y0)) { g.restore(); return; }
     roundRect(g, bx, by, bw, bh, bh / 2);
-    g.fillStyle = s.state === 'needs_you' ? 'rgba(255,93,122,0.92)' : s.state === 'done' ? 'rgba(60,201,138,0.92)' : 'rgba(255,255,255,0.88)';
+    const solid = s.state === 'needs_you' || s.state === 'done';
+    g.fillStyle = s.state === 'needs_you' ? 'rgba(255,93,122,0.75)' : s.state === 'done' ? 'rgba(60,201,138,0.75)' : 'rgba(255,255,255,0.5)';
     g.fill();
-    g.fillStyle = s.state === 'needs_you' || s.state === 'done' ? '#ffffff' : (s.ag.src === 'codex' ? '#2f8f86' : '#c8633e');
-    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    if (!solid) { g.lineWidth = 2.5 * S; g.strokeStyle = 'rgba(255,255,255,0.75)'; g.strokeText(text, bx + bw / 2, by + bh / 2 + 0.5); }
+    g.fillStyle = solid ? '#ffffff' : (s.ag.src === 'codex' ? '#2f8f86' : '#c8633e');
     g.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
     g.restore();
     s.hitTag = { x0: bx, x1: bx + bw, y0: by, y1: by + bh };
@@ -691,7 +697,7 @@
       const ag = ss.ag;
       const hint = ag.state === 'working' ? '点一下看它在干什么' : ag.state === 'needs_you' ? '点一下先不提醒' : '点一下收起';
       const what = ag.state === 'needs_you' ? ag.message : ag.action;
-      tip.innerHTML = `<b style="color:${AGENT_COLOR[ag.state]}">${SRC_NAME[ag.src] || 'AI'} · ${escHtml(ag.project)}</b> ${AGENT_TEXT[ag.state]}<span class="m">${what ? escHtml(what) + ' · ' : ''}${ago(ag.since)}开始 · ${hint}</span>${ss.actor ? `<span class="m">由 ${fishLine(ss.actor)} 代班</span>` : ''}`;
+      tip.innerHTML = `<b style="color:${AGENT_COLOR[ag.state]}">${SRC_NAME[ag.src] || 'AI'} · ${escHtml(ag.project)}</b> ${AGENT_TEXT[ag.state]}<span class="m">${what ? escHtml(what) + ' · ' : ''}${ago(ag.since)}开始 · ${hint}</span>${ag.dir && ag.dir !== ag.project ? `<span class="m">📁 ${escHtml(ag.dir)}</span>` : ''}${ss.actor ? `<span class="m">由 ${fishLine(ss.actor)} 代班</span>` : ''}`;
     } else {
       const a = fishAt(mouse.x, mouse.y);
       if (!a) { tip.classList.remove('show'); return; }

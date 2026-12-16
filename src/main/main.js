@@ -1,11 +1,12 @@
 // 桌面鱼塘 - Electron 主进程
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, powerMonitor, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store } = require('./store');
 const { ActivityMonitor } = require('./monitor');
 const { Game } = require('./game');
 const ClaudeStatus = require('./claude-status');
+const { SessionNames } = require('./session-names');
 const FishData = require('../shared/fish-data');
 const { THEMES: ALL_THEMES, DEFAULT_ID: DEFAULT_THEME } = require('../renderer/themes.js').PondThemes;
 const THEME_LIST = ALL_THEMES.map((t) => ({ id: t.id, name: t.name }));
@@ -37,7 +38,7 @@ const ICON = path.join(ROOT, 'assets', 'icon.png');
 let pondWin = null;
 let panelWin = null;
 let tray = null;
-let store, monitor, game, agents;
+let store, monitor, game, agents, names;
 let lastNeeds = new Set();
 let hookAgents = [];            // 钩子报告的 Claude 会话状态
 let lastActivity = null;        // 会话文件活动（没装钩子的 Claude、Codex 也能看到）
@@ -60,11 +61,10 @@ function init() {
   game = new Game(store);
   monitor = new ActivityMonitor(() => store.state.settings);
 
+  names = new SessionNames();
+  names.on('change', () => { relabel(lastActivity); emitSessions(); });
   monitor.on('status', (s) => {
-    for (const [id, src] of Object.entries(s.sources)) for (const it of src.list || []) {
-      const name = agents && agents.projectOf(id, it.session);
-      if (name) it.label = name;
-    }
+    relabel(s);
     game.onMonitorStatus(s);
     lastActivity = s;
     emitSessions();
@@ -186,7 +186,13 @@ function createPond() {
     },
   });
   pondWin.setOpacity(st.opacity || 1);
-  if (st.alwaysOnTop) pondWin.setAlwaysOnTop(true, 'floating');
+  applyTopmost();
+  pondWin.on('show', applyTopmost);
+  pondWin.on('blur', applyTopmost);
+  screen.on('display-metrics-changed', applyTopmost);
+  powerMonitor.on('resume', applyTopmost);
+  powerMonitor.on('unlock-screen', applyTopmost);
+  setInterval(() => { if (!trayMenuOpen && pondWin && pondWin.isVisible()) applyTopmost(); }, 10000);
   pondWin.loadFile(path.join(ROOT, 'src', 'renderer', 'pond.html'), { query: flagValue('fps') ? { fps: flagValue('fps') } : {} });
   pondWin.once('ready-to-show', () => pondWin.showInactive());
   pondWin.on('moved', () => {
@@ -231,8 +237,19 @@ function openPanel(tab) {
 function showPond() {
   if (!pondWin) return;
   pondWin.showInactive();
-  if (store.state.settings.alwaysOnTop) pondWin.setAlwaysOnTop(true, 'floating');
+  applyTopmost();
   updateTrayMenu();
+}
+
+// 总在最前：
+// Electron 在 Windows 上对 'floating' 这类级别会把窗口塞到任务栏正下方，
+// 任务栏一旦临时失去置顶（比如别的程序全屏），鱼塘也会跟着掉出置顶层，被 Orca 之类的普通窗口挡住。
+// 用 'screen-saver' 级别不走这段逻辑；再在失焦、显示器变化、解锁时和每 10 秒补一次置顶（不抢焦点）。
+let trayMenuOpen = false;
+function applyTopmost() {
+  if (!pondWin || pondWin.isDestroyed()) return;
+  if (store.state.settings.alwaysOnTop) pondWin.setAlwaysOnTop(true, 'screen-saver');
+  else pondWin.setAlwaysOnTop(false);
 }
 
 function togglePond() {
@@ -258,7 +275,7 @@ function createTray() {
 function updateTrayMenu() {
   if (!tray) return;
   const st = store.state.settings;
-  tray.setContextMenu(Menu.buildFromTemplate([
+  const menu = Menu.buildFromTemplate([
     { label: pondWin && pondWin.isVisible() ? '隐藏鱼塘' : '显示鱼塘', click: togglePond },
     { label: '图鉴', click: () => openPanel('dex') },
     { label: '我的鱼', click: () => openPanel('mine') },
@@ -268,7 +285,11 @@ function updateTrayMenu() {
     { label: '总在最前', type: 'checkbox', checked: st.alwaysOnTop, click: (mi) => applySettings({ alwaysOnTop: mi.checked }) },
     { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit(); } },
-  ]));
+  ]);
+  // 托盘菜单开着的时候不补置顶，免得鱼塘盖住菜单
+  menu.on('menu-will-show', () => { trayMenuOpen = true; });
+  menu.on('menu-will-close', () => { trayMenuOpen = false; });
+  tray.setContextMenu(menu);
 }
 
 function fmtDuration(sec) {
@@ -333,7 +354,7 @@ function applySettings(patch) {
   if ('fps' in patch) st.fps = [15, 20, 30].includes(Number(patch.fps)) ? Number(patch.fps) : 20;
 
   if (pondWin) {
-    if ('alwaysOnTop' in patch) pondWin.setAlwaysOnTop(!!st.alwaysOnTop, 'floating');
+    if ('alwaysOnTop' in patch) applyTopmost();
     if ('opacity' in patch) pondWin.setOpacity(st.opacity);
     if ('pondSize' in patch && patch.pondSize !== prev.pondSize) {
       const [w, h] = SIZES[st.pondSize] || SIZES.medium;
@@ -385,11 +406,25 @@ ipcMain.on('agent:dismiss', (_e, id) => {
   emitSessions(true);
 });
 
+/** 文件活动里的会话换上真正的名字：会话标题 > 项目目录名 > 从文件夹名猜的 */
+function relabel(s) {
+  if (!s || !names) return;
+  for (const [id, src] of Object.entries(s.sources || {})) for (const it of src.list || []) {
+    if (!('guess' in it)) it.guess = it.label;
+    it.label = names.get(id, it.session, { file: it.file, cwd: agents && agents.cwdOf(id, it.session) }) || it.guess;
+    it.dir = names.dirOf(id, it.session);
+  }
+}
+
 /** 合并"钩子状态"和"文件活动"，得到鱼塘里每条会话鱼的状态 */
 function sessionList() {
   const now = Date.now();
   const map = new Map();
-  for (const a of hookAgents) map.set(a.id, { ...a });
+  for (const a of hookAgents) {
+    const sid = a.id.slice(a.id.indexOf(':') + 1);
+    const name = names && names.get(a.src, sid, { cwd: a.cwd });
+    map.set(a.id, { ...a, project: name || a.project, dir: (names && names.dirOf(a.src, sid)) || '' });
+  }
   if (lastActivity && store.state.settings.showAgents !== false) {
     for (const [srcId, src] of Object.entries(lastActivity.sources || {})) {
       if (!src.enabled) continue;
@@ -398,7 +433,7 @@ function sessionList() {
         if (map.has(id)) continue;
         if (now - (dismissed.get(id) || 0) < 90e3) continue;
         if (!firstSeen.has(id)) firstSeen.set(id, now);
-        map.set(id, { id, src: srcId, project: it.label || src.name, state: 'working', message: '', action: '', since: firstSeen.get(id), fileOnly: true });
+        map.set(id, { id, src: srcId, project: it.label || src.name, dir: it.dir || '', state: 'working', message: '', action: '', since: firstSeen.get(id), fileOnly: true });
       }
     }
   }
@@ -408,7 +443,7 @@ function sessionList() {
 
 function emitSessions(force) {
   const list = sessionList();
-  const sig = JSON.stringify(list.map((a) => [a.id, a.state, a.action, a.message, a.project]));
+  const sig = JSON.stringify(list.map((a) => [a.id, a.state, a.action, a.message, a.project, a.dir]));
   if (!force && sig === lastSessionsSig) return;
   lastSessionsSig = sig;
   onAgentsChange(list);
