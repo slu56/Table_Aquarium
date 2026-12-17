@@ -1,8 +1,9 @@
 // 桌面鱼塘 - Electron 主进程
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, powerMonitor, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, powerMonitor, Notification, net, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store } = require('./store');
+const { Updater, canReplaceApp, compareVersions } = require('./updater');
 const { ActivityMonitor } = require('./monitor');
 const { Game } = require('./game');
 const ClaudeStatus = require('./claude-status');
@@ -33,7 +34,7 @@ const IS_WIN = process.platform === 'win32';
   if (flag('no-gpu')) gpu = false;
   if (!gpu) app.disableHardwareAcceleration();
   // 省内存（Windows 上实测）：软件渲染时把合成器放进主进程，少一个 GPU 进程（约 -5 MB）；
-  // 鱼塘不联网，网络服务也放进主进程（约 -7 MB）。开了硬件加速就不合并 GPU，免得显卡驱动出问题时把整个程序带崩。
+  // 鱼塘只在检查更新时联网，网络服务也放进主进程（约 -7 MB）。开了硬件加速就不合并 GPU，免得显卡驱动出问题时把整个程序带崩。
   // --no-merge：不合并进程（对比内存用）。截图 / 生成风格稿这些开发工具也不合并：
   // 合并 GPU 进程后 webContents.capturePage() 会报 UnknownVizError（窗口本身显示正常）
   if (IS_WIN && !flag('no-merge') && !SHOT_DIR && !GALLERY && !flag('sheet')) {
@@ -50,6 +51,7 @@ let pondWin = null;
 let panelWin = null;
 let tray = null;
 let store, monitor, game, agents, names;
+let updater = null;
 let lastNeeds = new Set();
 let hookAgents = [];            // 钩子报告的 Claude 会话状态
 let lastActivity = null;        // 会话文件活动（没装钩子的 Claude、Codex 也能看到）
@@ -74,6 +76,17 @@ function init() {
   }
   store = new Store(app.getPath('userData'));
   if (DEMO) seedDemo();
+  const devTool = !!(flag('sheet') || GALLERY || SHOT_DIR);
+  updater = createUpdater();
+  // 上次已经下载好新版本、还没装：开着自动更新就直接装上（装完会自动重新打开鱼塘）
+  if (!devTool && updater.shouldInstallOnStartup()) {
+    installUpdate(true).then((quit) => { if (!quit) startPond(devTool); });
+    return;
+  }
+  startPond(devTool);
+}
+
+function startPond(devTool) {
   game = new Game(store);
   monitor = new ActivityMonitor(() => store.state.settings);
 
@@ -102,7 +115,54 @@ function init() {
   createPond();
   createTray();
   monitor.start();
+  if (!devTool || flagValue('update-feed')) updater.start();
   if (SHOT_DIR) runScreenshots(SHOT_DIR);
+}
+
+// ─────────────────── 自动更新 ───────────────────
+function createUpdater() {
+  const feed = flagValue('update-feed');   // 自测用：把更新地址换成本地的
+  const u = new Updater({
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    dir: path.join(app.getPath('userData'), 'updates'),
+    feed,
+    fetch: (url, init) => net.fetch(url, init),
+    spawn: require('child_process').spawn,
+    openPath: (p) => shell.openPath(p),
+    // 从源码运行的开发版（比如 npm start）不自动更新；便携版没有安装程序，也不更新
+    supported: (app.isPackaged || !!feed) && !process.env.PORTABLE_EXECUTABLE_FILE,
+    canInstall: app.isPackaged && canReplaceApp(process.platform, process.execPath),
+    enabled: () => store.state.settings.autoUpdate !== false,
+    exePath: process.execPath,
+    args: process.argv.slice(1),            // 装完用同样的参数重新打开
+    pid: process.pid,
+    firstCheckMs: feed ? 1500 : undefined,
+  });
+  u.on('change', (info, statusChanged) => { broadcast('update', info); if (statusChanged) updateTrayMenu(); });
+  u.on('ready', () => queueNotice(updateReadyNotice()));
+  return u;
+}
+
+function updateReadyNotice() {
+  const { version, canInstall, manual, enabled } = updater.info;
+  const sub = canInstall ? `点这里马上更新（鱼塘会关掉再自动打开，鱼和金币都不会丢）${enabled ? '；不点的话，下次打开鱼塘时自动更新' : ''}`
+    : manual ? '点这里打开安装包，把「桌面鱼塘」拖进「应用程序」替换旧版本'
+      : '从源码运行的开发版不能自动安装，用 git pull 拿新代码';
+  return { text: `🎁 新版本 v${version} 已经下载好了`, sub, color: '#3cc98a', ms: 15000, action: canInstall || manual ? 'installUpdate' : undefined };
+}
+
+/** 装下载好的新版本；返回 true 表示安装脚本已经接手、程序正在退出 */
+async function installUpdate(auto) {
+  const r = await updater.install();
+  if (r.ok && r.mode === 'restart') {
+    quitting = true;
+    app.quit();
+    return true;
+  }
+  if (r.ok && r.mode === 'manual') queueNotice({ text: '📦 已打开新版本的安装包', sub: '把「桌面鱼塘」拖进「应用程序」替换旧版本，再重新打开鱼塘', color: '#3d9cf0', ms: 12000 });
+  else if (!r.ok && !auto && r.reason !== 'busy') queueNotice({ text: '没能自动更新', sub: r.error || '', color: '#ff8a8a', ms: 9000, action: 'settings' });
+  return false;
 }
 
 // 开发用：把全部鱼塘风格渲染成预览图（npm run gallery）
@@ -314,13 +374,17 @@ function updateTrayMenu() {
   if (!tray) return;
   const st = store.state.settings;
   const coins = store.state.coins || 0;
+  const upd = updater && updater.info;
+  const updItems = upd && upd.status === 'ready' && (upd.canInstall || upd.manual)
+    ? [{ label: upd.canInstall ? `🎁 更新到 v${upd.version}（重启一下就好）` : `🎁 安装新版本 v${upd.version}`, click: () => installUpdate(false) }, { type: 'separator' }]
+    : [];
   const menu = Menu.buildFromTemplate([
+    ...updItems,
     { label: pondWin && pondWin.isVisible() ? '隐藏鱼塘' : '显示鱼塘', click: togglePond },
     { type: 'separator' },
     { label: `🪙 金币 ${coins}`, enabled: false },
     { label: `🎣 钓一竿（${FishData.DRAW_COST} 金币）`, enabled: coins >= FishData.DRAW_COST, click: () => trayDraw(1) },
     { label: `🎣 十连竿（${FishData.TEN_COST} 金币，必出稀有+）`, enabled: coins >= FishData.TEN_COST, click: () => trayDraw(10) },
-    { label: `🦐 高级鱼饵钓一竿（${FishData.PREMIUM_COST} 金币，只钓稀有+）`, enabled: coins >= FishData.PREMIUM_COST, click: () => trayDraw(1, 'premium') },
     { type: 'separator' },
     { label: '图鉴', click: () => openPanel('dex') },
     { label: '我的鱼', click: () => openPanel('mine') },
@@ -339,9 +403,9 @@ function updateTrayMenu() {
 }
 
 /** 从托盘钓：先把鱼塘叫出来，让钓到的鱼有地方溅水花 */
-function trayDraw(n, bait) {
+function trayDraw(n) {
   showPond();
-  setTimeout(() => game.draw(n, bait), 250);
+  setTimeout(() => game.draw(n), 250);
 }
 
 // ─────────────────── 开机自启 ───────────────────
@@ -382,11 +446,29 @@ function startupChecks() {
     store.state.autoLaunchAsked = true;
     queueNotice({ text: '🚀 要开机自动打开鱼塘吗？', sub: '点这里开启；以后在右键菜单、托盘菜单或设置里随时可以改', color: '#4fc8c0', ms: 12000, action: 'autoLaunchOn' });
   }
+  updateStartupNotices();
   store.save();
+}
+
+/** 刚更新完 → 告诉用户；上次更新没装上 → 说一下原因；有下好还没装的新版本 → 提醒一下 */
+function updateStartupNotices() {
+  const cur = app.getVersion();
+  const last = store.state.lastVersion;
+  const result = updater.takeResult();
+  if (last && compareVersions(cur, last) > 0) {
+    queueNotice({ text: `🎉 已经更新到 v${cur}`, sub: '鱼和金币都还在', color: '#3cc98a', ms: 6000 });
+  } else if (result && !result.ok && compareVersions(result.version, cur) > 0) {
+    const why = { 1602: '取消了安装', 1618: '另一个安装程序正在运行', 1603: '安装出错' }[result.code] || `错误码 ${result.code}`;
+    queueNotice({ text: `更新到 v${result.version} 没装上（${why}）`, sub: '点这里打开设置，可以再点一次"立即更新"', color: '#ff8a8a', ms: 12000, action: 'settings' });
+  } else if (updater.info.status === 'ready') {
+    queueNotice(updateReadyNotice());
+  }
+  store.state.lastVersion = cur;
 }
 
 function noticeAction(action) {
   if (action === 'settings') openPanel('settings');
+  else if (action === 'installUpdate') installUpdate(false);
   else if (action === 'autoLaunchOn') { applySettings({ autoLaunch: true }); queueNotice({ text: '✅ 已开启开机自启', ms: 3000, color: '#3cc98a' }); }
   else if (action === 'installHooks') {
     try { ClaudeStatus.installHooks(path.join(ROOT, 'src', 'hooks', 'fishpond-hook.js')); broadcast('state', snapshot()); queueNotice({ text: '✅ Claude 状态钩子装好了', sub: '新开的 Claude 会话就会生效', ms: 5000, color: '#3cc98a' }); }
@@ -443,6 +525,8 @@ function snapshot() {
     hooks: ClaudeStatus.hookStatus(),
     dev: DEV || DEMO,
     userData: app.getPath('userData'),
+    version: app.getVersion(),
+    update: updater ? updater.info : null,
   };
 }
 
@@ -473,6 +557,7 @@ function applySettings(patch) {
       app.setLoginItemSettings({ openAtLogin: !!st.autoLaunch, ...loginItemOpts() });
     } catch (e) { console.warn('[autoLaunch]', e.message); }
   }
+  if ('autoUpdate' in patch) { st.autoUpdate = !!st.autoUpdate; if (updater) updater.refresh(); }
   if ('pondCapacity' in patch) game.fillPond();
   if ('sources' in patch || 'customDirs' in patch) monitor.reconfigure();
   store.save();
@@ -489,7 +574,7 @@ ipcMain.handle('fish:release', (_e, uid) => game.sell(uid));
 ipcMain.handle('fish:sell', (_e, uid) => game.sell(uid));
 ipcMain.handle('fish:swapIn', (_e, uid, targetUid) => game.swapIn(uid, targetUid));
 ipcMain.handle('fish:sellBelow', (_e, tier) => game.sellBelow(tier));
-ipcMain.handle('fish:draw', (_e, n, bait) => game.draw(n, bait));
+ipcMain.handle('fish:draw', (_e, n) => game.draw(n));
 ipcMain.on('notice:action', (_e, action) => noticeAction(action));
 ipcMain.handle('dev:catch', (_e, tier) => (DEV || DEMO) ? game.catchFish('debug', tier || null) : null);
 ipcMain.on('panel:open', (_e, tab) => openPanel(tab));
@@ -499,6 +584,8 @@ ipcMain.on('pond:mouse', (e, ignore) => {
   if (win && win === pondWin) win.setIgnoreMouseEvents(!!ignore, { forward: true });
 });
 ipcMain.on('app:quit', () => { quitting = true; app.quit(); });
+ipcMain.handle('update:check', () => (updater ? updater.check({ manual: true }) : null));
+ipcMain.on('update:install', () => { if (updater) installUpdate(false); });
 
 ipcMain.handle('hooks:install', () => {
   try { const r = ClaudeStatus.installHooks(path.join(ROOT, 'src', 'hooks', 'fishpond-hook.js')); broadcast('state', snapshot()); return { ok: true, status: r }; }
@@ -598,6 +685,7 @@ function broadcast(channel, payload) {
 
 app.on('before-quit', () => {
   quitting = true;
+  if (updater) updater.stop();
   if (monitor) monitor.stop();
   if (agents) agents.stop();
   if (store) store.flush();

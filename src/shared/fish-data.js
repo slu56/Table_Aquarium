@@ -22,12 +22,12 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   // prob：抽一次抽到这个稀有度的概率；sell：卖掉换多少金币（底价）
   const TIERS = [
-    { id: 'common',    name: '普通', color: '#98a6ae', prob: 0.52,  sell: 1  },
-    { id: 'uncommon',  name: '优良', color: '#45c46b', prob: 0.28,  sell: 2  },
-    { id: 'rare',      name: '稀有', color: '#3d9cf0', prob: 0.13,  sell: 3  },
-    { id: 'epic',      name: '史诗', color: '#a35cf0', prob: 0.05,  sell: 6  },
-    { id: 'legendary', name: '传说', color: '#f5a524', prob: 0.016, sell: 15 },
-    { id: 'mythic',    name: '神话', color: '#ff4f7b', prob: 0.004, sell: 40 },
+    { id: 'common',    name: '普通', color: '#98a6ae', prob: 0.29,  sell: 1  },
+    { id: 'uncommon',  name: '优良', color: '#45c46b', prob: 0.16,  sell: 1  },
+    { id: 'rare',      name: '稀有', color: '#3d9cf0', prob: 0.36,  sell: 2  },
+    { id: 'epic',      name: '史诗', color: '#a35cf0', prob: 0.135, sell: 3  },
+    { id: 'legendary', name: '传说', color: '#f5a524', prob: 0.044, sell: 8  },
+    { id: 'mythic',    name: '神话', color: '#ff4f7b', prob: 0.011, sell: 20 },
   ];
 
   // 闪光（异色）个体概率
@@ -35,14 +35,11 @@
   // 保底：连续 N 抽没有出史诗及以上，第 N 抽必出史诗及以上
   const PITY_EPIC = 40;
   // 金币经济：AI 每干活 COIN_SECONDS 秒得 1 枚金币；用金币钓鱼：
-  //   普通鱼饵：钓一竿 DRAW_COST 枚；十连竿 TEN_COST 枚且必出稀有及以上
-  //   高级鱼饵：钓一竿 PREMIUM_COST 枚，只会钓到稀有及以上，史诗以上的概率高得多
+  //   钓一竿 DRAW_COST 枚；十连竿 TEN_COST 枚且必出稀有及以上
   const COIN_SECONDS = 300;
   const DRAW_COST = 3;
   const TEN_COST = 30;
   const TEN_MIN_TIER = 'rare';
-  const PREMIUM_COST = 10;
-  const PREMIUM_PROBS = { rare: 0.70, epic: 0.22, legendary: 0.065, mythic: 0.015 };
   const SHINY_SELL = 3;
 
   const S = (id, name, tier, weight, size, desc, look, swim) =>
@@ -302,18 +299,16 @@
    * @param {() => number} rng 返回 [0,1) 的随机数
    * @param {{ sinceEpic?: number }} pity 保底计数
    * @param {string} [minTier] 至少这个稀有度（十连保底用）
-   * @param {Object<string, number>} [probs] 换一套档位概率（高级鱼饵用），没写的档位概率为 0
    */
-  function rollFish(rng, pity, minTier, probs) {
+  function rollFish(rng, pity, minTier) {
     rng = rng || Math.random;
     const forceEpic = pity && pity.sinceEpic >= PITY_EPIC - 1;
     const floor = Math.max(forceEpic ? tierRank('epic') : 0, minTier ? tierRank(minTier) : 0);
-    const p = (t) => (probs ? probs[t.id] || 0 : t.prob);
-    const pool = TIERS.filter((t) => tierRank(t.id) >= floor && p(t) > 0);
-    const total = pool.reduce((a, t) => a + p(t), 0);
+    const pool = TIERS.filter((t) => tierRank(t.id) >= floor);
+    const total = pool.reduce((a, t) => a + t.prob, 0);
     let r = rng() * total;
     let tier = pool[pool.length - 1];
-    for (const t of pool) { if ((r -= p(t)) < 0) { tier = t; break; } }
+    for (const t of pool) { if ((r -= t.prob) < 0) { tier = t; break; } }
 
     const list = SPECIES.filter((s) => s.tier === tier.id);
     const wsum = list.reduce((a, s) => a + s.weight, 0);
@@ -364,7 +359,7 @@
 
   return {
     TIERS, TIER_MAP, SPECIES, SPECIES_MAP, SHINY_RATE, SHINY_SELL, PITY_EPIC,
-    COIN_SECONDS, DRAW_COST, TEN_COST, TEN_MIN_TIER, PREMIUM_COST, PREMIUM_PROBS,
+    COIN_SECONDS, DRAW_COST, TEN_COST, TEN_MIN_TIER,
     rollFish, tierRank, sizeGrade, weightOf, formatWeight, reelClicks, coinValue,
   };
 });

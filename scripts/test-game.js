@@ -186,22 +186,6 @@ r2 = g2.sellBelow('common');
 assert(r2.ok && r2.count >= 1 && g2.pondCount() === pondBefore, '一键卖不动鱼塘里的鱼');
 console.log(`✓ 一键卖掉鱼篓里的普通鱼 ×${r2.count}，+${r2.coins} 金币`);
 
-// 17b. 高级鱼饵：10 金币一竿，只钓稀有及以上；概率和设定一致；性价比（每条史诗+花的金币）比普通鱼饵高
-g2.rng = Math.random;
-s2.coins = 12;
-r2 = g2.draw(1, 'premium');
-assert(r2.ok && r2.cost === 10 && r2.bait === 'premium' && FD.tierRank(r2.results[0].tier) >= FD.tierRank('rare'), '高级鱼饵只钓稀有及以上');
-assert.strictEqual(g2.draw(1, 'premium').ok, false, '金币不够不能用高级鱼饵');
-const cnt = {}, N = 40000;
-for (let i = 0; i < N; i++) { const t = FD.rollFish(Math.random, null, null, FD.PREMIUM_PROBS).tier; cnt[t] = (cnt[t] || 0) + 1; }
-assert(!cnt.common && !cnt.uncommon, '高级鱼饵钓不到普通和优良');
-for (const t of ['rare', 'epic', 'legendary', 'mythic']) assert(Math.abs(cnt[t] / N - FD.PREMIUM_PROBS[t]) < 0.012, `高级鱼饵 ${t} 概率`);
-const epicPlus = (probs) => ['epic', 'legendary', 'mythic'].reduce((a, t) => a + probs[t], 0);
-const normalCost = FD.DRAW_COST / epicPlus(Object.fromEntries(FD.TIERS.map((t) => [t.id, t.prob])));
-const premiumCost = FD.PREMIUM_COST / epicPlus(FD.PREMIUM_PROBS);
-assert(premiumCost < normalCost, '想钓史诗以上，高级鱼饵更划算');
-console.log(`✓ 高级鱼饵：只钓稀有+；平均 ${premiumCost.toFixed(0)} 金币一条史诗+（普通鱼饵要 ${normalCost.toFixed(0)}）`);
-
 // 18. 老存档升级：送 9 枚金币，去掉"每条鱼的时长"设置
 const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'fishpond-migtest-'));
 fs.writeFileSync(path.join(dir3, 'save.json'), JSON.stringify({ version: 1, fish: [], settings: { catchMinutes: 5 }, stats: {} }));
@@ -221,17 +205,6 @@ for (const t of FD.TIERS) {
   }
 }
 assert(evSell < FD.DRAW_COST * 0.9, `抽一次全卖的期望 ${evSell.toFixed(2)} 金币，应明显低于 ${FD.DRAW_COST}`);
-// 高级鱼饵同理：钓上来全卖掉也回不了本
-let evPrem = 0;
-for (const [tid, p] of Object.entries(FD.PREMIUM_PROBS)) {
-  const list = FD.SPECIES.filter((s) => s.tier === tid), wsum = list.reduce((a, s) => a + s.weight, 0);
-  for (const s of list) for (let k = 0; k < 200; k++) {
-    const size = s.size[0] + (s.size[1] - s.size[0]) * Math.pow((k + 0.5) / 200, 2.2);
-    evPrem += p * (s.weight / wsum) / 200 * FD.coinValue(s, size, false);
-  }
-}
-assert(evPrem < FD.PREMIUM_COST * 0.9, `高级鱼饵全卖的期望 ${evPrem.toFixed(2)}，应明显低于 ${FD.PREMIUM_COST}`);
-console.log(`✓ 经济：高级鱼饵钓一竿卖掉平均回本 ${evPrem.toFixed(2)} / ${FD.PREMIUM_COST} 金币（${Math.round(evPrem / FD.PREMIUM_COST * 100)}%）`);
 console.log(`✓ 经济：抽一次卖掉平均回本 ${evSell.toFixed(2)} / ${FD.DRAW_COST} 金币（${Math.round(evSell / FD.DRAW_COST * 100)}%）`);
 
 store2.flush(); store3.flush();

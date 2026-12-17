@@ -3,10 +3,9 @@
  *
  *   赚金币：AI 每干活满 5 分钟 → +1 金币（固定，不能改）。
  *           多个会话同时干活按总工作量算：每多一个会话 +50%，最高 ×3。
- *   金币钓鱼：普通鱼饵钓一竿 3 金币；十连竿 30 金币，必出至少一条稀有及以上；
- *           高级鱼饵钓一竿 10 金币，只会钓到稀有及以上（史诗 22%、传说 6.5%、神话 1.5%）；
+ *   金币钓鱼：钓一竿 3 金币；十连竿 30 金币，必出至少一条稀有及以上；
  *           连续 40 竿没出史诗及以上，第 40 竿必出（保底）。
- *   卖鱼：  按稀有度定价（普通 1 · 优良 2 · 稀有 3 · 史诗 6 · 传说 15 · 神话 40），个头越大最多 +50%，闪光 ×3。
+ *   卖鱼：  按稀有度定价（普通 1 · 优良 1 · 稀有 2 · 史诗 3 · 传说 8 · 神话 20），个头越大最多 +50%，闪光 ×3。
  *   鱼塘满（默认 15 条）时，新抽到的鱼和塘里最普通的那条比：
  *           更高级 → 那条自动卖掉，新鱼进塘；更普通 → 新鱼自动卖掉；一样级别 → 放进"待选"，由你决定。
  *   自动卖：可以设置抽到普通（或优良及以下）的鱼直接卖掉，闪光的不会自动卖。
@@ -84,19 +83,17 @@ class Game extends EventEmitter {
 
   // ───────────── 金币钓鱼 ─────────────
   /**
-   * 花金币钓 count 竿（普通鱼饵每满 10 竿保底一条稀有及以上）
+   * 花金币钓 count 竿（每满 10 竿保底一条稀有及以上）
    * @param {number} count  竿数；-1 = 全钓了（金币能钓几竿钓几竿）
-   * @param {'normal'|'premium'} bait 鱼饵
    */
-  draw(count, bait) {
+  draw(count) {
     const st = this.state;
-    const premium = bait === 'premium';
-    const each = premium ? FishData.PREMIUM_COST : FishData.DRAW_COST;
+    const each = FishData.DRAW_COST;
     count = Math.floor(Number(count) || 0);
     if (count === -1) count = Math.min(MAX_DRAW, Math.floor((st.coins || 0) / each));   // 全钓了
-    if (count < 1) return { ok: false, msg: `金币不够，${premium ? '高级鱼饵' : ''}钓一竿要 ${each} 🪙` };
+    if (count < 1) return { ok: false, msg: `金币不够，钓一竿要 ${each} 🪙` };
     count = Math.min(MAX_DRAW, count);
-    const cost = !premium && count === 10 ? FishData.TEN_COST : count * each;
+    const cost = count === 10 ? FishData.TEN_COST : count * each;
     if ((st.coins || 0) < cost) return { ok: false, msg: `金币不够：需要 ${cost} 🪙，现在有 ${st.coins || 0} 🪙` };
     st.coins -= cost;
     st.stats.coinsSpent = (st.stats.coinsSpent || 0) + cost;
@@ -105,16 +102,13 @@ class Game extends EventEmitter {
     const results = [];
     const minRank = FishData.tierRank(FishData.TEN_MIN_TIER);
     for (let i = 0; i < count; i++) {
-      // 十连保底：每组 10 竿的最后一竿，如果这组还没出过稀有及以上，就保底一条（高级鱼饵本来就全是稀有及以上）
+      // 十连保底：每组 10 竿的最后一竿，如果这组还没出过稀有及以上，就保底一条
       const group = results.slice(i - (i % 10));
-      const guard = !premium && i % 10 === 9 && !group.some((r) => FishData.tierRank(r.tier) >= minRank);
-      const roll = premium ? FishData.rollFish(this.rng, { sinceEpic: st.stats.sinceEpic }, null, FishData.PREMIUM_PROBS)
-        : this.roll(null, guard ? FishData.TEN_MIN_TIER : null);
-      results.push(this.place(roll, premium ? 'premium' : 'draw', guard));
+      const guard = i % 10 === 9 && !group.some((r) => FishData.tierRank(r.tier) >= minRank);
+      results.push(this.place(this.roll(null, guard ? FishData.TEN_MIN_TIER : null), 'draw', guard));
     }
-    if (premium) st.stats.premiumCasts = (st.stats.premiumCasts || 0) + count;
     this.finish();
-    const ev = { kind: count === 1 ? 'single' : 'multi', bait: premium ? 'premium' : 'normal', count, cost, results, autoSold: this.lastAutoSold, coins: st.coins, pendingCount: this.pendingFish().length };
+    const ev = { kind: count === 1 ? 'single' : 'multi', count, cost, results, autoSold: this.lastAutoSold, coins: st.coins, pendingCount: this.pendingFish().length };
     this.emit('draw', ev);
     this.emit('fishChanged');
     return { ok: true, ...ev };
@@ -124,7 +118,7 @@ class Game extends EventEmitter {
   catchFish(reason, forceTier) {
     const r = this.place(this.roll(forceTier), reason || 'debug', false);
     this.finish();
-    const ev = { kind: 'single', bait: 'normal', count: 1, cost: 0, results: [r], autoSold: this.lastAutoSold, coins: this.state.coins, pendingCount: this.pendingFish().length };
+    const ev = { kind: 'single', count: 1, cost: 0, results: [r], autoSold: this.lastAutoSold, coins: this.state.coins, pendingCount: this.pendingFish().length };
     this.emit('draw', ev);
     this.emit('fishChanged');
     return { ...r, autoSold: this.lastAutoSold };

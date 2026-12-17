@@ -128,7 +128,7 @@
       <h3><span style="color:${t.color}">【${t.name}】</span>${shinyPreview ? '✨' : ''}${esc(s.name)}</h3>
       <p class="desc">${esc(s.desc)}</p>
       <div class="kv">
-        <div><b>${pct(s.prob)}</b><span>普通鱼饵钓一竿钓到它的概率</span></div>
+        <div><b>${pct(s.prob)}</b><span>钓一竿钓到它的概率</span></div>
         <div><b>${s.size[0]} ~ ${s.size[1]} cm</b><span>体长范围</span></div>
         <div><b>${d.count || 0} 条</b><span>累计钓到</span></div>
         <div><b>${d.maxSize ? d.maxSize + ' cm' : '-'}</b><span>最大纪录</span></div>
@@ -281,7 +281,7 @@
       <div class="stat"><div class="k">Codex</div><div class="v">${dur(st.bySource.codex)}</div></div>
       <div class="stat"><div class="k">金币</div><div class="v" style="color:#c98a12">🪙 ${state.coins || 0}</div><div class="s">干活攒 ${st.coinsFromWork || 0} · 卖鱼 ${st.coinsEarned || 0} · 钓鱼花 ${st.coinsSpent || 0}</div></div>
       <div class="stat"><div class="k">下一枚金币</div><div class="v" id="stNext">-</div><div class="s" id="stNextS"></div></div>
-      <div class="stat"><div class="k">累计钓到</div><div class="v">${st.totalCatches} 条</div><div class="s">钓了 ${st.draws || 0} 竿${st.premiumCasts ? `（高级饵 ${st.premiumCasts} 竿）` : ''} · 平均每天 ${(st.totalCatches / days).toFixed(1)} 条</div></div>
+      <div class="stat"><div class="k">累计钓到</div><div class="v">${st.totalCatches} 条</div><div class="s">钓了 ${st.draws || 0} 竿 · 平均每天 ${(st.totalCatches / days).toFixed(1)} 条</div></div>
       <div class="stat"><div class="k">当前拥有</div><div class="v">${state.fish.length} 条</div><div class="s">卖掉 ${st.sold || 0} 条${st.released ? `，旧版放生 ${st.released} 条` : ''}</div></div>
       <div class="stat"><div class="k">闪光个体</div><div class="v">${shinies} 条</div><div class="s">概率 1/${Math.round(1 / FD.SHINY_RATE)}</div></div>
       <div class="stat"><div class="k">史诗保底</div><div class="v">${st.sinceEpic} / ${FD.PITY_EPIC}</div><div class="s">连续 ${FD.PITY_EPIC} 竿必出史诗以上</div></div>
@@ -304,7 +304,7 @@
       for (const l of state.log.slice(0, 40)) {
         const s = FD.SPECIES_MAP[l.speciesId]; if (!s) continue;
         const t = tierOf(s.tier);
-        html += `<tr><td>${date(l.at)}</td><td><span style="color:${t.color}">【${t.name}】</span>${l.shiny ? '✨' : ''}${esc(s.name)}</td><td>${l.size} cm</td><td style="color:var(--dim)">${[l.pity ? '保底' : '', l.sold ? `卖了 ${l.sold}🪙` : '', l.pending ? '待选' : '', l.reason === 'debug' ? '调试' : l.reason === 'demo' ? '演示' : l.reason === 'ai' ? '旧版自动钓' : l.reason === 'premium' ? '🦐 高级饵' : ''].filter(Boolean).join(' ')}</td></tr>`;
+        html += `<tr><td>${date(l.at)}</td><td><span style="color:${t.color}">【${t.name}】</span>${l.shiny ? '✨' : ''}${esc(s.name)}</td><td>${l.size} cm</td><td style="color:var(--dim)">${[l.pity ? '保底' : '', l.sold ? `卖了 ${l.sold}🪙` : '', l.pending ? '待选' : '', l.reason === 'debug' ? '调试' : l.reason === 'demo' ? '演示' : l.reason === 'ai' ? '旧版自动钓' : l.reason === 'premium' ? '旧版高级饵' : ''].filter(Boolean).join(' ')}</td></tr>`;
       }
       html += '</table>';
     }
@@ -345,8 +345,8 @@
       <div><b>AI 每干活 5 分钟 → 1 🪙</b>（固定）
         <div class="hint">多个 AI 会话同时干活按总工作量算：每多一个会话 +50%，最高 ×3。卖鱼也能换金币。</div></div>
       <label class="k">钓鱼</label>
-      <div>普通鱼饵：钓一竿 ${FD.DRAW_COST} 🪙 · 十连竿 ${FD.TEN_COST} 🪙（必出稀有及以上）<br>🦐 高级鱼饵：钓一竿 ${FD.PREMIUM_COST} 🪙，只钓稀有及以上（史诗 ${FD.PREMIUM_PROBS.epic * 100}% · 传说 ${FD.PREMIUM_PROBS.legendary * 100}% · 神话 ${FD.PREMIUM_PROBS.mythic * 100}%）<br>连续 ${FD.PITY_EPIC} 竿没出史诗及以上，第 ${FD.PITY_EPIC} 竿必出
-        <div class="hint">点桌面鱼塘状态条上的 🪙 打开金币钓鱼；快捷键 F 钓一竿、T 十连竿、G 高级鱼饵；右键菜单和托盘菜单里也能钓。</div></div>
+      <div>钓一竿 ${FD.DRAW_COST} 🪙 · 十连竿 ${FD.TEN_COST} 🪙（必出稀有及以上）<br>连续 ${FD.PITY_EPIC} 竿没出史诗及以上，第 ${FD.PITY_EPIC} 竿必出
+        <div class="hint">点桌面鱼塘状态条上的 🪙 打开金币钓鱼；快捷键 F 钓一竿、T 十连竿；右键菜单和托盘菜单里也能钓。</div></div>
       <label class="k">钓到自动卖</label>
       <div><select id="sAutoSell">${opt('none', st.autoSell, '不自动卖')}${opt('common', st.autoSell, '普通鱼直接卖掉')}${opt('uncommon', st.autoSell, '优良及以下直接卖掉')}</select>
         <div class="hint">闪光的鱼不会被自动卖掉。</div></div>
@@ -405,12 +405,14 @@
       <div>${agents.length ? `<div class="agents">${agents.map((a) => `<span class="agent">${{ needs_you: '🙋 需要你', done: '✅ 做完啦', waiting: '💬 等你回复', error: '⚠️ 出错了', working: '⏳ 干活中' }[a.state] || a.state} · ${esc(a.project)}</span>`).join('')}</div>` : `<span style="color:var(--dim)">${state.hooks.installed ? '暂时没有活跃的 Claude 会话' : '安装钩子后，这里会显示各个 Claude 会话的状态'}</span>`}</div>
     </div>
     <h2>概率与价格</h2>
-    <table><tr><th>稀有度</th><th>普通鱼饵</th><th>🦐 高级鱼饵</th><th>卖价</th><th>鱼种数</th><th>说明</th></tr>
-      ${FD.TIERS.map((t) => `<tr><td style="color:${t.color}">${t.name}</td><td>${pct(t.prob)}</td><td>${FD.PREMIUM_PROBS[t.id] ? pct(FD.PREMIUM_PROBS[t.id]) : '-'}</td><td>${t.sell}~${Math.round(t.sell * 1.5)} 🪙</td><td>${FD.SPECIES.filter((s) => s.tier === t.id).length}</td><td style="color:var(--dim)">档位内按权重分配，每种鱼的概率见图鉴</td></tr>`).join('')}
-      <tr><td>✨ 闪光</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>×${FD.SHINY_SELL}</td><td>-</td><td style="color:var(--dim)">任何鱼都可能是异色闪光个体</td></tr>
-      <tr><td>保底</td><td>-</td><td>-</td><td>-</td><td>-</td><td style="color:var(--dim)">十连竿必出稀有及以上；连续 ${FD.PITY_EPIC} 竿没出史诗及以上，第 ${FD.PITY_EPIC} 竿必出</td></tr>
+    <table><tr><th>稀有度</th><th>钓一竿的概率</th><th>卖价</th><th>鱼种数</th><th>说明</th></tr>
+      ${FD.TIERS.map((t) => `<tr><td style="color:${t.color}">${t.name}</td><td>${pct(t.prob)}</td><td>${t.sell}~${Math.round(t.sell * 1.5)} 🪙</td><td>${FD.SPECIES.filter((s) => s.tier === t.id).length}</td><td style="color:var(--dim)">档位内按权重分配，每种鱼的概率见图鉴</td></tr>`).join('')}
+      <tr><td>✨ 闪光</td><td>1/${Math.round(1 / FD.SHINY_RATE)}</td><td>×${FD.SHINY_SELL}</td><td>-</td><td style="color:var(--dim)">任何鱼都可能是异色闪光个体</td></tr>
+      <tr><td>保底</td><td>-</td><td>-</td><td>-</td><td style="color:var(--dim)">十连竿必出稀有及以上；连续 ${FD.PITY_EPIC} 竿没出史诗及以上，第 ${FD.PITY_EPIC} 竿必出</td></tr>
     </table>
     <div class="hint" style="margin-top:6px">卖价：个头越大越值钱，最多 +50%。</div>
+    <h2>版本与更新</h2>
+    <div class="form">${updateRows()}</div>
     <h2>其他</h2>
     <div class="form">
       <label class="k">存档位置</label><div class="mono">${esc(state.userData)}</div>
@@ -447,6 +449,48 @@
       toast(r.ok ? '钩子已卸载' : '卸载失败：' + r.msg);
     };
     root.querySelectorAll('[data-dev]').forEach((b) => b.onclick = () => api.devCatch(b.dataset.dev || null));
+    if ($('sAutoUpdate')) $('sAutoUpdate').onchange = (e) => set({ autoUpdate: e.target.checked });
+    if ($('sUpdCheck')) $('sUpdCheck').onclick = async () => {
+      $('sUpdCheck').disabled = true;
+      const u = await api.checkUpdate();
+      if (u && u.status === 'latest') toast('已经是最新版本了');
+    };
+    if ($('sUpdInstall')) $('sUpdInstall').onclick = () => { $('sUpdInstall').disabled = true; api.installUpdate(); };
+  }
+
+  /** 更新状态那一行的文字 */
+  function updateText(u) {
+    const at = u.checkedAt ? new Date(u.checkedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+    return {
+      checking: '正在检查更新…',
+      latest: `✅ 已经是最新版本${at ? `（${at} 检查过）` : ''}`,
+      downloading: `⬇️ 正在下载新版本 v${u.version}… ${u.percent || 0}%`,
+      ready: `🎁 新版本 v${u.version} 已经下载好了`,
+      installing: '正在更新，鱼塘马上会重新打开…',
+      error: `⚠️ ${u.error || '检查更新失败'}`,
+    }[u.status] || '';
+  }
+
+  function updateRows() {
+    const u = state.update;
+    const ver = `<b>v${esc(state.version || '')}</b>`;
+    if (!u || !u.supported) {
+      return `<label class="k">当前版本</label><div>${ver} <span style="color:var(--dim)">· 从源码运行的开发版不自动更新，用 git pull 拿新代码</span></div>`;
+    }
+    const busy = ['checking', 'downloading', 'installing'].includes(u.status);
+    const btn = u.status !== 'ready' ? `<button class="btn" id="sUpdCheck" ${busy ? 'disabled' : ''}>检查更新</button>`
+      : u.canInstall || u.manual ? `<button class="btn primary" id="sUpdInstall">${u.canInstall ? '立即更新' : '打开安装包'}</button>` : '';
+    const readyHint = u.status !== 'ready' ? ''
+      : u.canInstall ? '鱼塘会关掉，装好新版本后自动重新打开，鱼和金币都不会丢。'
+        : u.manual ? '打开安装包后，把「桌面鱼塘」拖进「应用程序」替换旧版本。'
+          : '从源码运行的开发版不能自动安装，用 git pull 拿新代码。';
+    return `
+      <label class="k">当前版本</label>
+      <div>${ver} <span id="sUpdStatus" style="margin:0 8px">${esc(updateText(u))}</span>${btn}
+        ${readyHint ? `<div class="hint">${readyHint}</div>` : ''}</div>
+      <label class="k">自动更新</label>
+      <div><label class="switch"><input type="checkbox" id="sAutoUpdate" ${state.settings.autoUpdate !== false ? 'checked' : ''}/>有新版本时自动下载、自动安装</label>
+        <div class="hint">每隔几个小时看一次 GitHub 上有没有新版本，有的话在后台下载好（约 130 MB），然后在鱼塘里提示你：点一下就马上更新；不点的话，下次打开鱼塘时自动装上。关掉以后，可以在这里手动检查更新。</div></div>`;
   }
 
   // ───────────── 事件 ─────────────
@@ -477,6 +521,16 @@
     tickStats();
     const focused = document.activeElement && /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName);
     if (tab === 'settings' && !focused) renderSettings();
+  });
+  api.onUpdate((u) => {
+    if (!state) return;
+    const prev = state.update;
+    state.update = u;
+    if (tab !== 'settings') return;
+    // 只是下载进度变了：改一下那行字就好，不整页重画
+    if (prev && prev.status === u.status && $('sUpdStatus')) { $('sUpdStatus').textContent = updateText(u); return; }
+    const focused = document.activeElement && /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox';
+    if (!focused) renderSettings();
   });
   api.onDebug('detail', (id) => openDetail(id));
 

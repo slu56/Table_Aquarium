@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   fps: 20,                  // 动画帧率：15 省电 / 20 标准 / 30 流畅
   gpu: process.platform === 'darwin',   // 硬件加速（重启生效）：Windows 透明窗口下软件渲染更省电，Mac 开着更省
   autoLaunch: false,
+  autoUpdate: true,         // 自动更新：有新版本时在后台下载好，点一下就更新；不点的话下次打开鱼塘时自动装上
   notifyMinTier: 'epic',    // 达到该稀有度时弹系统通知；'none' 关闭
   sources: { claude: true, codex: true },
   customDirs: [],           // 额外监控目录（其他 AI 工具的会话/日志目录）

@@ -801,17 +801,16 @@
     $('drawCard').querySelector('[data-dc="1"]').disabled = drawBusy || c < FD.DRAW_COST;
     $('drawCard').querySelector('[data-dc="10"]').disabled = drawBusy || c < FD.TEN_COST;
     $('drawCard').querySelector('[data-dc="-1"]').disabled = drawBusy || n < 2;
-    $('drawCard').querySelector('[data-dc="p1"]').disabled = drawBusy || c < FD.PREMIUM_COST;
     $('dcMax').textContent = n >= 2 ? `${n} 竿 · ${n * FD.DRAW_COST} 🪙` : '至少 2 竿';
     const left = FD.PITY_EPIC - (state.stats.sinceEpic || 0);
     const need = Math.max(0, FD.DRAW_COST - c);
     $('dcPity').textContent = need ? `再攒 ${need} 🪙 就能钓` : `再钓 ${left} 竿必出史诗+`;
   }
-  async function doDraw(n, bait) {
+  async function doDraw(n) {
     if (drawBusy || !state) return;
     if (!drawOpen) openDraw();
     drawBusy = true; updateDrawCard();
-    const r = await api.draw(n, bait);
+    const r = await api.draw(n);
     if (!r || !r.ok) showNotice(r ? r.msg : '钓不了', '', '#ff8a8a', 3000);
     setTimeout(() => { drawBusy = false; updateDrawCard(); }, 450);   // 防连点
   }
@@ -831,7 +830,7 @@
   $('coins').addEventListener('dblclick', (e) => e.stopPropagation());
   document.querySelectorAll('#drawCard [data-dc]').forEach((b) => b.addEventListener('click', () => {
     const v = b.dataset.dc;
-    if (v === 'close') closeDraw(); else if (v === 'p1') doDraw(1, 'premium'); else doDraw(Number(v));
+    if (v === 'close') closeDraw(); else doDraw(Number(v));
   }));
   $('dcAuto').addEventListener('change', (e) => api.setSettings({ autoSell: e.target.value }));
 
@@ -957,6 +956,9 @@
       : `<div class="cm-head">🐟 桌面鱼塘<small>${actors.length} 条鱼在游 · 🪙 ${(state && state.coins) || 0}${sessions.size ? ` · ${sessions.size} 个 AI 在干活` : ''}</small></div>`;
     const pend = pendingList().length;
     const pendItem = pend ? `<button class="cm-item" data-a="pending"><span>📥</span>挑待选的鱼<i>${pend} 条</i></button>` : '';
+    const upd = state && state.update;
+    const updItem = upd && upd.status === 'ready' && (upd.canInstall || upd.manual)
+      ? `<button class="cm-item cm-update" data-a="update"><span>🎁</span>更新到 v${escAttr(upd.version)}<i>${upd.canInstall ? '重启一下就好' : '打开安装包'}</i></button>` : '';
     const fishItems = a
       ? `<button class="cm-item" data-a="hook"><span>🪝</span>钩上来看看<i>要拉 ${FD.reelClicks(a.sp, a.rec.size)} 下</i></button>
          <button class="cm-item" data-a="basket"><span>🧺</span>收进鱼篓</button>
@@ -964,9 +966,9 @@
       : inWater ? `<button class="cm-item" data-a="feed"><span>🍤</span>在这里撒鱼食</button>` : '';
     const coins = (state && state.coins) || 0;
     m.innerHTML = `${head}
-      <div class="cm-seg cm-draw"><button data-d="1" ${coins < FD.DRAW_COST ? 'disabled' : ''} title="普通鱼饵钓一竿（F）">钓一竿<i>${FD.DRAW_COST}🪙</i></button><button data-d="10" ${coins < FD.TEN_COST ? 'disabled' : ''} title="十连竿，必出稀有及以上（T）">十连<i>${FD.TEN_COST}🪙</i></button><button data-d="p1" ${coins < FD.PREMIUM_COST ? 'disabled' : ''} title="高级鱼饵钓一竿：只钓稀有及以上（G）">🦐<i>${FD.PREMIUM_COST}🪙</i></button><button data-d="open" title="打开金币钓鱼">⋯</button></div>
+      <div class="cm-seg cm-draw"><button data-d="1" ${coins < FD.DRAW_COST ? 'disabled' : ''} title="钓一竿（F）">钓一竿<i>${FD.DRAW_COST}🪙</i></button><button data-d="10" ${coins < FD.TEN_COST ? 'disabled' : ''} title="十连竿，必出稀有及以上（T）">十连<i>${FD.TEN_COST}🪙</i></button><button data-d="open" title="打开金币钓鱼">⋯</button></div>
       <div class="cm-seg"><button data-m="feed" class="${mode === 'feed' ? 'on' : ''}">🍤 喂鱼</button><button data-m="fish" class="${mode === 'fish' ? 'on' : ''}" title="把塘里的鱼钩上来看看">🪝 钩鱼</button></div>
-      ${fishItems}${pendItem}
+      ${fishItems}${pendItem}${updItem}
       <div class="cm-sep"></div>
       <button class="cm-item" data-a="dex"><span>📖</span>图鉴 / 我的鱼</button>
       <div class="cm-label">🎨 风格<em id="cmThemeName">${escAttr(theme.name)}</em></div>
@@ -1004,7 +1006,7 @@
     const { x, y, fish } = menuCtx;
     if (el.dataset.m) { if (el.dataset.m !== mode) setMode(el.dataset.m); closeMenu(); return; }
     if (el.dataset.t) { api.setSettings({ theme: el.dataset.t }); closeMenu(); return; }
-    if (el.dataset.d) { closeMenu(); const d = el.dataset.d; if (d === 'open') openDraw(); else if (d === 'p1') doDraw(1, 'premium'); else doDraw(Number(d)); return; }
+    if (el.dataset.d) { closeMenu(); const d = el.dataset.d; if (d === 'open') openDraw(); else doDraw(Number(d)); return; }
     const act = el.dataset.a;
     if (act === 'sell' && fish && !el.dataset.armed) {      // 卖鱼要再点一次确认
       el.dataset.armed = '1'; el.classList.add('warn');
@@ -1022,6 +1024,7 @@
     else if (act === 'hook' && fish && !rod) { if (mode !== 'fish') setMode('fish'); castAt(fish.fish.x, fish.fish.y, fish); }
     else if (act === 'basket' && fish) { if (fish.session) releaseActor(fish.session); api.setInPond(fish.rec.uid, false); }
     else if (act === 'pending') openPending(0);
+    else if (act === 'update') api.installUpdate();
     else if (act === 'autolaunch' && state) {
       const on = !state.settings.autoLaunch;
       api.setSettings({ autoLaunch: on });
@@ -1456,11 +1459,10 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { if (menuOpen) closeMenu(); else if (drawOpen) closeDraw(); else if (pendOpen) closePending(); else if (cardFish) closeCard('back'); else if (rod && (rod.phase === 'wait' || rod.phase === 'nibble')) retract('收竿'); else if (mode === 'fish') setMode('feed'); return; }
     if (e.ctrlKey || e.altKey || e.metaKey || e.target.tagName === 'SELECT') return;
-    // 快捷键：F（或 D）钓一竿、T 十连竿、G 高级鱼饵钓一竿
+    // 快捷键：F（或 D）钓一竿、T 十连竿
     const k = e.key.toLowerCase();
     if (k === 'f' || k === 'd') { doDraw(1); return; }
     if (k === 't') { doDraw(10); return; }
-    if (k === 'g') { doDraw(1, 'premium'); return; }
     if (!state || !state.dev) return;
     const tiers = { 1: 'common', 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'legendary', 6: 'mythic' };
     if (e.key === 'c') api.devCatch();
@@ -1500,6 +1502,7 @@
   });
   api.onCoin((ev) => { if (state) state.coins = ev.coins; coinGain(ev.gained); updateDrawCard(); });
   api.onNotice((n) => showNotice(n.text, n.sub, n.color, n.ms, false, n.action));
+  api.onUpdate((u) => { if (state) state.update = u; });
   api.onDebug('hover', () => {
     const a = actors.find((x) => x.sp.tier === 'legendary') || actors[0];
     if (a) { mouse.x = a.fish.x; mouse.y = a.fish.y; updateTip(); }

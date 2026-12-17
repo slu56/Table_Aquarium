@@ -89,15 +89,6 @@ body.tiny #count { display: none; }
 #drawCard .dc-btns button.max { background: #fff8ec; }
 #drawCard .dc-btns button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
 #drawCard .dc-btns button:disabled { opacity: 0.4; cursor: default; }
-#drawCard .dc-premium {
-  display: flex; flex-direction: column; align-items: center; width: 100%; margin-bottom: 5px; padding: 4px 0 3px;
-  border-radius: 11px; border: 2px solid #c9a2ff; background: linear-gradient(135deg, #f4ecff, #ffe9f3); color: #6b3fb0;
-  cursor: pointer; font-family: inherit; font-size: 12px;
-}
-#drawCard .dc-premium i { font-style: normal; font-weight: bold; color: #a35cf0; }
-#drawCard .dc-premium small { font-size: 10px; opacity: 0.75; }
-#drawCard .dc-premium:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.03); }
-#drawCard .dc-premium:disabled { opacity: 0.4; cursor: default; }
 #banner.click { pointer-events: auto; cursor: pointer; }
 #banner.click:hover { filter: brightness(1.03); }
 #banner.click .sub { text-decoration: underline dotted; }
@@ -237,7 +228,7 @@ body.fishing #overlay { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://
 #ctxMenu .cm-draw button:disabled { opacity: 0.4; cursor: default; }
 #ctxMenu .cm-draw button:not(:disabled):hover { background: rgba(255, 181, 71, 0.3); }
 #ctxMenu .cm-draw button[data-d="open"] { flex: 0 0 22px; }
-#ctxMenu .cm-draw button[data-d="p1"] { flex: 0 0 auto; padding: 4px 6px; color: #7a3fc0; }
+#ctxMenu .cm-item.cm-update { color: #1f9d63; font-weight: bold; }
 #ctxMenu .cm-item.warn { background: #fff1dc; color: #b86e00; font-weight: bold; }
 body.small #ctxMenu { font-size: 11px; min-width: 160px; }
 body.small #ctxMenu .cm-item { padding: 4px 7px; }
